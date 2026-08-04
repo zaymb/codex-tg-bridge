@@ -51,8 +51,8 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
   const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const promptPath = join(dir, 'prompt.md')
-  const home = join(dir, 'home')
   await writeFile(promptPath, 'owner prompt\n')
+  let observedArgs
   let observedOptions
   const result = await runClaudeTurn({
     jobs: [{ payload: { text: 'hello', telegramContext: { messageId: '1' } } }],
@@ -63,9 +63,9 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
     baseSystemPromptPath: promptPath,
     memoryPython: '/tmp/python',
     memoryServer: '/tmp/memory.py',
-    home,
     cwd: dir,
-    exec: async (_path, _args, options) => {
+    exec: async (_path, args, options) => {
+      observedArgs = args
       observedOptions = options
       return {
         stdout: JSON.stringify({
@@ -78,15 +78,22 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
   })
   assert.equal(result.text, 'hello')
   assert.equal(observedOptions.timeout, OPUS41_TURN_TIMEOUT_MS)
-  assert.equal(observedOptions.env.HOME, home)
+  assert.equal(observedOptions.cwd, dir)
+  assert.equal(observedOptions.env.HOME, process.env.HOME)
   assert.equal(observedOptions.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1')
+  assert.ok(observedArgs.includes('--permission-mode'))
+  assert.ok(observedArgs.includes('acceptEdits'))
+  const toolsIndex = observedArgs.indexOf('--tools')
+  assert.equal(
+    observedArgs[toolsIndex + 1],
+    'Read,Write,Edit,Glob,Grep,WebFetch,mcp__memory__recall',
+  )
 })
 
 test('sanitizes a timed-out CLI failure instead of persisting its command', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const promptPath = join(dir, 'prompt.md')
-  const home = join(dir, 'home')
   await writeFile(promptPath, 'private prompt\n')
   const failure = new Error('Command failed with private prompt and Telegram text')
   failure.killed = true
@@ -101,7 +108,6 @@ test('sanitizes a timed-out CLI failure instead of persisting its command', asyn
       baseSystemPromptPath: promptPath,
       memoryPython: '/tmp/python',
       memoryServer: '/tmp/memory.py',
-      home,
       cwd: dir,
       exec: async () => { throw failure },
     }),

@@ -42,17 +42,13 @@ export const OPUS41_TOOLS = [
   'mcp__memory__recall',
 ]
 
-const TELEGRAM_SYSTEM_ADDENDUM = `
-# Local Telegram transport
+const TELEGRAM_RUNTIME_FACTS = `
+# Runtime facts
 
-This Opus 4.1 session is connected to Alta's authenticated owner DM by a local
-transport, not by Claude Code's Telegram channel plugin. The transport sends
-your final stdout back to that same DM.
-
-For this session only, do not call a Telegram reply tool and do not output a
-Round receipt. Return only the natural-language reply body that Alta should
-receive. The local connector has already authenticated every included message
-as Alta's own current input. It never supplies another sender or conversation.
+This Opus 4.1 process is connected to Alta's authenticated owner DM by a local
+transport. Claude Code's Telegram channel plugin and its hooks are absent. The
+process has one input source and one output destination: Alta's same owner DM.
+Final stdout becomes the Telegram reply body.
 `
 
 function messageBody(job) {
@@ -121,13 +117,12 @@ export async function runClaudeTurn({
   baseSystemPromptPath,
   memoryPython,
   memoryServer,
-  home,
   cwd,
   signal,
   exec = execFile,
 }) {
   const basePrompt = await readFile(baseSystemPromptPath, 'utf8')
-  const systemPrompt = `${basePrompt.trim()}\n\n${TELEGRAM_SYSTEM_ADDENDUM.trim()}\n`
+  const systemPrompt = `${basePrompt.trim()}\n\n${TELEGRAM_RUNTIME_FACTS.trim()}\n`
   const mcpConfig = JSON.stringify({
     mcpServers: {
       memory: { command: memoryPython, args: [memoryServer] },
@@ -149,7 +144,7 @@ export async function runClaudeTurn({
     '--no-chrome',
     '--output-format', 'json',
   ]
-  const env = { ...process.env, HOME: home, ANTHROPIC_API_KEY: apiKey }
+  const env = { ...process.env, ANTHROPIC_API_KEY: apiKey }
   // The pinned CLI otherwise performs optional telemetry/update network work.
   // Those endpoints are not part of the Telegram turn and can outlive the
   // model response when called through Node's buffered execFile transport.

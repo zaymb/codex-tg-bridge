@@ -61,7 +61,6 @@ export async function main(env = process.env) {
   const memoryPython = required(env, 'OPUS41_MEMORY_PYTHON')
   const memoryServer = required(env, 'OPUS41_MEMORY_SERVER')
   const statePath = required(env, 'OPUS41_SESSION_STATE')
-  const home = required(env, 'OPUS41_HOME')
   const workdir = required(env, 'OPUS41_WORKDIR')
   const connectorId = randomUUID()
   const state = await readSessionState(statePath)
@@ -134,7 +133,6 @@ export async function main(env = process.env) {
         baseSystemPromptPath: systemPrompt,
         memoryPython,
         memoryServer,
-        home,
         cwd: workdir,
         signal: currentTurnAbort.signal,
       })
