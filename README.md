@@ -241,6 +241,14 @@ no launchd service.
 The checked contract fixture targets local `codex-cli 0.144.1`. Regenerate and
 review it whenever Codex CLI changes; startup fails closed on a version mismatch.
 
+### Temporary local Opus 4.1 backend
+
+`npm run opus41-telegram` reuses the same local Telegram transport, SQLite
+queue, relay protocol, and outbound delivery path without a Codex app-server or
+VPS. It accepts only the chats configured for that isolated runtime, keeps its
+own Claude session ID, and runs the vendor-pinned Opus 4.1 CLI in print/resume
+mode. The API key and Telegram token remain external runtime inputs.
+
 ### Same-host VPS staging
 
 When Telegram transport and Codex run under the same Unix user, set

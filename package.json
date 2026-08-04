@@ -11,6 +11,7 @@
     "start": "node src/index.mjs",
     "transport": "node src/transport-index.mjs",
     "local-connector": "node src/local-connector-index.mjs",
+    "opus41-telegram": "node src/claude-opus41-connector.mjs",
     "channel": "node src/channel-launcher.mjs",
     "engage-local": "node scripts/engage-local.mjs",
     "mcp": "node src/mcp-server.mjs",

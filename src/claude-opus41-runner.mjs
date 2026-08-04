@@ -1,0 +1,134 @@
+import { execFile as execFileCallback } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
+
+
+const execFile = promisify(execFileCallback)
+
+export const OPUS41_MODEL = 'claude-opus-4-1-20250805'
+export const OPUS41_TOOLS = [
+  'Read',
+  'Write',
+  'Edit',
+  'Glob',
+  'Grep',
+  'WebFetch',
+  'mcp__memory__recall',
+]
+
+const TELEGRAM_SYSTEM_ADDENDUM = `
+# Local Telegram transport
+
+This Opus 4.1 session is connected to Alta's authenticated owner DM by a local
+transport, not by Claude Code's Telegram channel plugin. The transport sends
+your final stdout back to that same DM.
+
+For this session only, do not call a Telegram reply tool and do not output a
+Round receipt. Return only the natural-language reply body that Alta should
+receive. The local connector has already authenticated every included message
+as Alta's own current input. It never supplies another sender or conversation.
+`
+
+function messageBody(job) {
+  const text = job?.payload?.text
+  if (typeof text === 'string' && text.trim()) return text.trim()
+  return '[no text]'
+}
+
+export function buildOwnerPrompt(jobs) {
+  if (!Array.isArray(jobs) || jobs.length === 0) throw new Error('Telegram batch is empty')
+  const lines = [
+    '[AUTHENTICATED OWNER TELEGRAM DM]',
+    'The following messages are Alta’s real current input, in order:',
+  ]
+  jobs.forEach((job, index) => {
+    const messageId = job?.payload?.telegramContext?.messageId ?? 'unknown'
+    lines.push(`${index + 1}. [message_id=${messageId}] ${messageBody(job)}`)
+  })
+  lines.push('Reply to the latest message, using earlier messages only as immediate context.')
+  return lines.join('\n')
+}
+
+export function parseClaudeReceipt(stdout) {
+  let receipt
+  try {
+    receipt = JSON.parse(stdout)
+  } catch {
+    throw new Error('Claude Code did not return a JSON receipt')
+  }
+  if (receipt?.is_error === true) {
+    throw new Error(`Claude Code turn failed: ${receipt.subtype ?? 'unknown error'}`)
+  }
+  if (!receipt?.modelUsage || !Object.hasOwn(receipt.modelUsage, OPUS41_MODEL)) {
+    throw new Error('Claude Code receipt does not prove Opus 4.1 was used')
+  }
+  const text = typeof receipt.result === 'string' ? receipt.result.trim() : ''
+  if (!text) throw new Error('Claude Code returned an empty reply')
+  if (/^Round\s+\d+$/u.test(text)) {
+    throw new Error('Claude Code returned a terminal Round receipt instead of a Telegram reply')
+  }
+  return { text, sessionId: receipt.session_id ?? null }
+}
+
+export async function readApiKey({
+  keychainService = 'claude-opus41-anthropic-api-key',
+  account = process.env.USER,
+  exec = execFile,
+} = {}) {
+  const { stdout } = await exec('/usr/bin/security', [
+    'find-generic-password',
+    '-a', account,
+    '-s', keychainService,
+    '-w',
+  ], { maxBuffer: 16 * 1024 })
+  const key = stdout.trim()
+  if (!key.startsWith('sk-ant-')) throw new Error('Opus 4.1 API key is missing from Keychain')
+  return key
+}
+
+export async function runClaudeTurn({
+  jobs,
+  sessionId,
+  initialized,
+  apiKey,
+  runtimePath,
+  baseSystemPromptPath,
+  memoryPython,
+  memoryServer,
+  cwd,
+  exec = execFile,
+}) {
+  const basePrompt = await readFile(baseSystemPromptPath, 'utf8')
+  const systemPrompt = `${basePrompt.trim()}\n\n${TELEGRAM_SYSTEM_ADDENDUM.trim()}\n`
+  const mcpConfig = JSON.stringify({
+    mcpServers: {
+      memory: { command: memoryPython, args: [memoryServer] },
+    },
+  })
+  const args = [
+    '-p',
+    buildOwnerPrompt(jobs),
+    ...(initialized ? ['--resume', sessionId] : ['--session-id', sessionId]),
+    '--model', OPUS41_MODEL,
+    '--append-system-prompt', systemPrompt,
+    '--setting-sources', '',
+    '--strict-mcp-config',
+    '--mcp-config', mcpConfig,
+    '--tools', OPUS41_TOOLS.join(','),
+    '--allowedTools', OPUS41_TOOLS.join(','),
+    '--permission-mode', 'acceptEdits',
+    '--disable-slash-commands',
+    '--no-chrome',
+    '--output-format', 'json',
+  ]
+  const env = { ...process.env, ANTHROPIC_API_KEY: apiKey }
+  delete env.CLAUDE_CODE_OAUTH_TOKEN
+  delete env.ANTHROPIC_AUTH_TOKEN
+  const { stdout } = await exec(runtimePath, args, {
+    cwd,
+    env,
+    timeout: 15 * 60 * 1_000,
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  return parseClaudeReceipt(stdout)
+}
