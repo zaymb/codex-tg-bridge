@@ -133,7 +133,7 @@ export async function runClaudeTurn({
     buildOwnerPrompt(jobs),
     ...(initialized ? ['--resume', sessionId] : ['--session-id', sessionId]),
     '--model', OPUS41_MODEL,
-    '--append-system-prompt', systemPrompt,
+    '--system-prompt', systemPrompt,
     '--setting-sources', '',
     '--strict-mcp-config',
     '--mcp-config', mcpConfig,
@@ -149,6 +149,7 @@ export async function runClaudeTurn({
   // Those endpoints are not part of the Telegram turn and can outlive the
   // model response when called through Node's buffered execFile transport.
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+  env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT = '1'
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.ANTHROPIC_AUTH_TOKEN
   let stdout

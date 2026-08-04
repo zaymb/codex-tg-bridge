@@ -250,7 +250,7 @@ own Claude session ID, and runs the vendor-pinned Opus 4.1 CLI in print/resume
 mode. The API key and Telegram token remain external runtime inputs.
 The connector uses an empty settings-source list, so the normal household
 CLAUDE.md, hooks, and plugins are absent. A short fact-only prompt and one
-memory MCP are wired explicitly; the process still starts in the normal
+memory MCP replace the normal Claude Code system prompt; the process still starts in the normal
 household worktree and retains its file-editing tools.
 Healthy live turns measured 3.2–7.4 seconds on the target Mac; the connector
 therefore terminates a stalled CLI turn after 60 seconds and supports relay

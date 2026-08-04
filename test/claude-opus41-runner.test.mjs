@@ -81,8 +81,11 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
   assert.equal(observedOptions.cwd, dir)
   assert.equal(observedOptions.env.HOME, process.env.HOME)
   assert.equal(observedOptions.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1')
+  assert.equal(observedOptions.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT, '1')
   assert.ok(observedArgs.includes('--permission-mode'))
   assert.ok(observedArgs.includes('acceptEdits'))
+  assert.ok(observedArgs.includes('--system-prompt'))
+  assert.equal(observedArgs.includes('--append-system-prompt'), false)
   const toolsIndex = observedArgs.indexOf('--tools')
   assert.equal(
     observedArgs[toolsIndex + 1],
