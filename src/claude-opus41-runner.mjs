@@ -28,10 +28,6 @@ export function execFileWithClosedStdin(file, args, options) {
 const execFile = execFileWithClosedStdin
 
 export const OPUS41_MODEL = 'claude-opus-4-1-20250805'
-// Live checks on 2026-08-04 completed in 3.2–7.4 seconds. One minute is over
-// eight times the slowest healthy sample while still stopping a wedged CLI
-// well before Telegram can show typing for several minutes.
-export const OPUS41_TURN_TIMEOUT_MS = 60_000
 export const OPUS41_TOOLS = [
   'Read',
   'Write',
@@ -158,20 +154,16 @@ export async function runClaudeTurn({
       cwd,
       env,
       signal,
-      timeout: OPUS41_TURN_TIMEOUT_MS,
       maxBuffer: 4 * 1024 * 1024,
     }))
   } catch (error) {
     const aborted = error?.name === 'AbortError'
-    const timedOut = error?.killed === true || error?.signal === 'SIGTERM'
     const wrapped = new Error(
       aborted
         ? 'Opus 4.1 turn was interrupted'
-        : timedOut
-          ? 'Opus 4.1 turn timed out after 60 seconds'
-          : 'Opus 4.1 CLI turn failed',
+        : 'Opus 4.1 CLI turn failed',
     )
-    wrapped.code = aborted ? 'OPUS41_ABORTED' : timedOut ? 'OPUS41_TIMEOUT' : 'OPUS41_CLI_FAILED'
+    wrapped.code = aborted ? 'OPUS41_ABORTED' : 'OPUS41_CLI_FAILED'
     throw wrapped
   }
   return parseClaudeReceipt(stdout)

@@ -8,7 +8,6 @@ import {
   buildOwnerPrompt,
   execFileWithClosedStdin,
   OPUS41_MODEL,
-  OPUS41_TURN_TIMEOUT_MS,
   parseClaudeReceipt,
   runClaudeTurn,
 } from '../src/claude-opus41-runner.mjs'
@@ -47,7 +46,7 @@ test('rejects a Round receipt and a model mismatch', () => {
   })), /does not prove Opus 4\.1/u)
 })
 
-test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => {
+test('lets a healthy CLI turn run until completion or explicit interruption', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const promptPath = join(dir, 'prompt.md')
@@ -77,7 +76,7 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
     },
   })
   assert.equal(result.text, 'hello')
-  assert.equal(observedOptions.timeout, OPUS41_TURN_TIMEOUT_MS)
+  assert.equal(Object.hasOwn(observedOptions, 'timeout'), false)
   assert.equal(observedOptions.cwd, dir)
   assert.equal(observedOptions.env.HOME, process.env.HOME)
   assert.equal(observedOptions.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1')
@@ -93,7 +92,7 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
   )
 })
 
-test('sanitizes a timed-out CLI failure instead of persisting its command', async t => {
+test('sanitizes a CLI failure instead of persisting its command', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const promptPath = join(dir, 'prompt.md')
@@ -115,8 +114,8 @@ test('sanitizes a timed-out CLI failure instead of persisting its command', asyn
       exec: async () => { throw failure },
     }),
     error => {
-      assert.equal(error.code, 'OPUS41_TIMEOUT')
-      assert.equal(error.message, 'Opus 4.1 turn timed out after 60 seconds')
+      assert.equal(error.code, 'OPUS41_CLI_FAILED')
+      assert.equal(error.message, 'Opus 4.1 CLI turn failed')
       assert.doesNotMatch(error.message, /private prompt|secret text/u)
       return true
     },
