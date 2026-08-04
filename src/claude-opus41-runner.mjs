@@ -1,9 +1,31 @@
 import { execFile as execFileCallback } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { promisify } from 'node:util'
 
 
-const execFile = promisify(execFileCallback)
+export function execFileWithClosedStdin(file, args, options) {
+  return new Promise((resolve, reject) => {
+    let child
+    try {
+      child = execFileCallback(file, args, options, (error, stdout, stderr) => {
+        if (error) {
+          error.stdout = stdout
+          error.stderr = stderr
+          reject(error)
+          return
+        }
+        resolve({ stdout, stderr })
+      })
+      // Claude Code print mode still watches stdin when it is a pipe. The
+      // promisified execFile path left that pipe open, so the model response
+      // could finish while the CLI waited forever for more input.
+      child.stdin?.end()
+    } catch (error) {
+      reject(error)
+    }
+  })
+}
+
+const execFile = execFileWithClosedStdin
 
 export const OPUS41_MODEL = 'claude-opus-4-1-20250805'
 // Live checks on 2026-08-04 completed in 3.2–7.4 seconds. One minute is over
@@ -127,6 +149,10 @@ export async function runClaudeTurn({
     '--output-format', 'json',
   ]
   const env = { ...process.env, ANTHROPIC_API_KEY: apiKey }
+  // The pinned CLI otherwise performs optional telemetry/update network work.
+  // Those endpoints are not part of the Telegram turn and can outlive the
+  // model response when called through Node's buffered execFile transport.
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.ANTHROPIC_AUTH_TOKEN
   let stdout

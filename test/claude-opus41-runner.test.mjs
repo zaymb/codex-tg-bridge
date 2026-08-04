@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import {
   buildOwnerPrompt,
+  execFileWithClosedStdin,
   OPUS41_MODEL,
   OPUS41_TURN_TIMEOUT_MS,
   parseClaudeReceipt,
@@ -75,6 +76,7 @@ test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => 
   })
   assert.equal(result.text, 'hello')
   assert.equal(observedOptions.timeout, OPUS41_TURN_TIMEOUT_MS)
+  assert.equal(observedOptions.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1')
 })
 
 test('sanitizes a timed-out CLI failure instead of persisting its command', async t => {
@@ -105,4 +107,22 @@ test('sanitizes a timed-out CLI failure instead of persisting its command', asyn
       return true
     },
   )
+})
+
+test('closes child stdin so print-mode runtimes do not wait forever', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'opus41-stdin-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const runtime = join(dir, 'stdin-probe.mjs')
+  await writeFile(runtime, [
+    '#!/usr/bin/env node',
+    "process.stdin.resume()",
+    "process.stdin.on('end', () => console.log('stdin-closed'))",
+    '',
+  ].join('\n'))
+  await chmod(runtime, 0o755)
+  const result = await execFileWithClosedStdin(runtime, [], {
+    timeout: 1_000,
+    maxBuffer: 16 * 1024,
+  })
+  assert.equal(result.stdout.trim(), 'stdin-closed')
 })
