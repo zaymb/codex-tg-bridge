@@ -248,6 +248,11 @@ queue, relay protocol, and outbound delivery path without a Codex app-server or
 VPS. It accepts only the chats configured for that isolated runtime, keeps its
 own Claude session ID, and runs the vendor-pinned Opus 4.1 CLI in print/resume
 mode. The API key and Telegram token remain external runtime inputs.
+The connector gives the child CLI separate `OPUS41_HOME` and
+`OPUS41_WORKDIR` directories and an empty settings-source list. That prevents
+it from inheriting the household `~/.claude/CLAUDE.md`, project instructions,
+hooks, or plugins. Its one memory MCP is still wired explicitly with absolute
+paths.
 Healthy live turns measured 3.2–7.4 seconds on the target Mac; the connector
 therefore terminates a stalled CLI turn after 60 seconds and supports relay
 interrupts without stopping the Telegram transport.

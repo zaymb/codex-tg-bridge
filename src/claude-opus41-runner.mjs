@@ -121,6 +121,7 @@ export async function runClaudeTurn({
   baseSystemPromptPath,
   memoryPython,
   memoryServer,
+  home,
   cwd,
   signal,
   exec = execFile,
@@ -148,7 +149,7 @@ export async function runClaudeTurn({
     '--no-chrome',
     '--output-format', 'json',
   ]
-  const env = { ...process.env, ANTHROPIC_API_KEY: apiKey }
+  const env = { ...process.env, HOME: home, ANTHROPIC_API_KEY: apiKey }
   // The pinned CLI otherwise performs optional telemetry/update network work.
   // Those endpoints are not part of the Telegram turn and can outlive the
   // model response when called through Node's buffered execFile transport.
