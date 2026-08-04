@@ -74,6 +74,7 @@ export async function main(env = process.env) {
   const transport = await createTransportRuntime({ config: transportConfig })
   let current = null
   let claudeChildActive = false
+  let currentTurnAbort = null
   let chain = Promise.resolve()
 
   const sendHeartbeat = () => relay.send({
@@ -96,6 +97,7 @@ export async function main(env = process.env) {
       return
     }
     if (frame.type === 'interrupt_request') {
+      currentTurnAbort?.abort()
       relay.send({
         version: RELAY_PROTOCOL_VERSION,
         type: 'interrupt_recorded',
@@ -120,6 +122,7 @@ export async function main(env = process.env) {
       turnId,
     }))
     claudeChildActive = true
+    currentTurnAbort = new AbortController()
     try {
       const result = await runClaudeTurn({
         jobs: current.jobs,
@@ -131,6 +134,7 @@ export async function main(env = process.env) {
         memoryPython,
         memoryServer,
         cwd: workdir,
+        signal: currentTurnAbort.signal,
       })
       state.initialized = true
       await saveSessionState(statePath, state)
@@ -156,6 +160,7 @@ export async function main(env = process.env) {
       }))
     } finally {
       claudeChildActive = false
+      currentTurnAbort = null
     }
   }
 

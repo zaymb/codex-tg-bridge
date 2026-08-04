@@ -6,6 +6,10 @@ import { promisify } from 'node:util'
 const execFile = promisify(execFileCallback)
 
 export const OPUS41_MODEL = 'claude-opus-4-1-20250805'
+// Live checks on 2026-08-04 completed in 3.2–7.4 seconds. One minute is over
+// eight times the slowest healthy sample while still stopping a wedged CLI
+// well before Telegram can show typing for several minutes.
+export const OPUS41_TURN_TIMEOUT_MS = 60_000
 export const OPUS41_TOOLS = [
   'Read',
   'Write',
@@ -96,6 +100,7 @@ export async function runClaudeTurn({
   memoryPython,
   memoryServer,
   cwd,
+  signal,
   exec = execFile,
 }) {
   const basePrompt = await readFile(baseSystemPromptPath, 'utf8')
@@ -124,11 +129,27 @@ export async function runClaudeTurn({
   const env = { ...process.env, ANTHROPIC_API_KEY: apiKey }
   delete env.CLAUDE_CODE_OAUTH_TOKEN
   delete env.ANTHROPIC_AUTH_TOKEN
-  const { stdout } = await exec(runtimePath, args, {
-    cwd,
-    env,
-    timeout: 15 * 60 * 1_000,
-    maxBuffer: 4 * 1024 * 1024,
-  })
+  let stdout
+  try {
+    ;({ stdout } = await exec(runtimePath, args, {
+      cwd,
+      env,
+      signal,
+      timeout: OPUS41_TURN_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+    }))
+  } catch (error) {
+    const aborted = error?.name === 'AbortError'
+    const timedOut = error?.killed === true || error?.signal === 'SIGTERM'
+    const wrapped = new Error(
+      aborted
+        ? 'Opus 4.1 turn was interrupted'
+        : timedOut
+          ? 'Opus 4.1 turn timed out after 60 seconds'
+          : 'Opus 4.1 CLI turn failed',
+    )
+    wrapped.code = aborted ? 'OPUS41_ABORTED' : timedOut ? 'OPUS41_TIMEOUT' : 'OPUS41_CLI_FAILED'
+    throw wrapped
+  }
   return parseClaudeReceipt(stdout)
 }

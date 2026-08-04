@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import {
   buildOwnerPrompt,
   OPUS41_MODEL,
+  OPUS41_TURN_TIMEOUT_MS,
   parseClaudeReceipt,
+  runClaudeTurn,
 } from '../src/claude-opus41-runner.mjs'
 
 
@@ -39,4 +44,65 @@ test('rejects a Round receipt and a model mismatch', () => {
     result: 'hello',
     modelUsage: { 'claude-opus-5': {} },
   })), /does not prove Opus 4\.1/u)
+})
+
+test('bounds a healthy CLI turn to the measured one-minute ceiling', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const promptPath = join(dir, 'prompt.md')
+  await writeFile(promptPath, 'owner prompt\n')
+  let observedOptions
+  const result = await runClaudeTurn({
+    jobs: [{ payload: { text: 'hello', telegramContext: { messageId: '1' } } }],
+    sessionId: '11111111-1111-4111-8111-111111111111',
+    initialized: false,
+    apiKey: 'sk-ant-test',
+    runtimePath: '/tmp/claude',
+    baseSystemPromptPath: promptPath,
+    memoryPython: '/tmp/python',
+    memoryServer: '/tmp/memory.py',
+    cwd: dir,
+    exec: async (_path, _args, options) => {
+      observedOptions = options
+      return {
+        stdout: JSON.stringify({
+          is_error: false,
+          result: 'hello',
+          modelUsage: { [OPUS41_MODEL]: {} },
+        }),
+      }
+    },
+  })
+  assert.equal(result.text, 'hello')
+  assert.equal(observedOptions.timeout, OPUS41_TURN_TIMEOUT_MS)
+})
+
+test('sanitizes a timed-out CLI failure instead of persisting its command', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'opus41-runner-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const promptPath = join(dir, 'prompt.md')
+  await writeFile(promptPath, 'private prompt\n')
+  const failure = new Error('Command failed with private prompt and Telegram text')
+  failure.killed = true
+  failure.signal = 'SIGTERM'
+  await assert.rejects(
+    runClaudeTurn({
+      jobs: [{ payload: { text: 'secret text', telegramContext: { messageId: '1' } } }],
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      initialized: false,
+      apiKey: 'sk-ant-test',
+      runtimePath: '/tmp/claude',
+      baseSystemPromptPath: promptPath,
+      memoryPython: '/tmp/python',
+      memoryServer: '/tmp/memory.py',
+      cwd: dir,
+      exec: async () => { throw failure },
+    }),
+    error => {
+      assert.equal(error.code, 'OPUS41_TIMEOUT')
+      assert.equal(error.message, 'Opus 4.1 turn timed out after 60 seconds')
+      assert.doesNotMatch(error.message, /private prompt|secret text/u)
+      return true
+    },
+  )
 })
