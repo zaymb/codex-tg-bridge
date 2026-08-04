@@ -14,11 +14,13 @@ import { TypingPulse } from './typing-pulse.mjs'
 function idle(ms, signal) {
   return new Promise(resolve => {
     if (signal?.aborted) return resolve()
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener('abort', () => {
+    const finish = () => {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
       resolve()
-    }, { once: true })
+    }
+    const timer = setTimeout(finish, ms)
+    signal?.addEventListener('abort', finish, { once: true })
   })
 }
 

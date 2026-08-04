@@ -2,16 +2,18 @@ import { normalizeUpdate } from './update-normalizer.mjs'
 import { DuplicatePollerError, RateLimitError, TelegramTransportError } from './telegram-client.mjs'
 
 function defaultSleep(ms, signal) {
-  return new Promise((resolve, reject) => {
+  return new Promise(resolve => {
     if (signal?.aborted) {
       resolve()
       return
     }
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener('abort', () => {
+    const finish = () => {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
       resolve()
-    }, { once: true })
+    }
+    const timer = setTimeout(finish, ms)
+    signal?.addEventListener('abort', finish, { once: true })
   })
 }
 
