@@ -41,11 +41,17 @@ function eventText(update) {
   return `Telegram ${update.type} event.`
 }
 
-function shouldBypassCoalescing(update, ownerUserId) {
-  return update.type === 'message'
-    && update.chat?.type === 'private'
+function isOwnerDm(update, ownerUserId) {
+  return update.chat?.type === 'private'
     && update.chat.id === ownerUserId
     && update.actor?.id === ownerUserId
+    && update.actor?.isBot !== true
+}
+
+function shouldBypassCoalescing(update, ownerUserId, botUsername) {
+  if (isAwayReleaseMention(update, { ownerUserId, botUsername })) return true
+  return update.type === 'message'
+    && isOwnerDm(update, ownerUserId)
     && typeof update.message?.text === 'string'
     && update.message.text.trimStart().startsWith('/')
 }
@@ -144,11 +150,8 @@ export class RelayDispatcher {
     }
   }
 
-  // Away mode: ordinary updates stay queued (durable batching in
-  // telegram_updates). Only two things are claimed: admin transport commands,
-  // and the admin's @bot mention that releases away early. The mention row is
-  // released back to the queue untouched so it flushes through the normal
-  // pipeline together with the backlog, in natural order.
+  // Away gates ordinary group traffic only. Owner DMs always pass. An owner's
+  // @bot mention in any chat both releases away and passes immediately.
   async #drainAwayOnce({ limit = 8 } = {}) {
     const context = { ownerUserId: this.#ownerUserId, botUsername: this.#botUsername }
     const rows = this.#state.claimUpdatesMatching({
@@ -157,6 +160,7 @@ export class RelayDispatcher {
         try {
           const update = normalizeUpdate(row.raw)
           return parseTransportCommand(update, context) !== null
+            || isOwnerDm(update, this.#ownerUserId)
             || isAwayReleaseMention(update, context)
         } catch {
           return false
@@ -172,9 +176,6 @@ export class RelayDispatcher {
       if (parseTransportCommand(update, context) === null
         && isAwayReleaseMention(update, context)) {
         this.#control.releaseAway(this.#clock())
-        this.#state.releaseUpdate({ updateId: row.updateId, workerId: this.#workerId, nowMs: this.#clock() })
-        results.push({ status: 'completed', action: 'away_released' })
-        continue
       }
       results.push(await this.processClaimedUpdate(row))
     }
@@ -430,7 +431,7 @@ export class RelayDispatcher {
         payload: {
           text: eventText(update),
           ...(attachments.length > 0 ? { attachments } : {}),
-          ...(shouldBypassCoalescing(update, this.#ownerUserId)
+          ...(shouldBypassCoalescing(update, this.#ownerUserId, this.#botUsername)
             ? { dispatch: { bypassCoalesce: true } }
             : {}),
           telegramContext: {

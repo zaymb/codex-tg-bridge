@@ -120,10 +120,12 @@ login, workspace, or model dependency.
 
 ### Transport controls
 
-`/away Nm` accepts integer durations from 1 to 60 minutes. Telegram intake is
-stored durably but no Codex turn starts until the timer expires or the owner
-mentions the bot. The timer starts only after Telegram confirms the reply
-`Will be back in Nm.`
+`/away Nm` accepts integer durations from 1 to 60 minutes. Ordinary group
+traffic is stored durably until the timer expires. Owner DMs always pass; an
+owner `@bot` mention in any chat releases away and bypasses coalescing so that
+message reaches Codex immediately. The timer starts only after Telegram
+confirms the reply `Will be back in Nm.` Away never changes the attached Codex
+thread's approval or sandbox permissions.
 
 `/disengage` is a hard, manual boundary. After Telegram confirms
 `Until next time.`, the transport stops polling, drains accepted relay work and

@@ -27,6 +27,7 @@ function rawMessage(updateId, {
   chatId = 42,
   chatType = 'private',
   threadId = null,
+  entities = null,
 } = {}) {
   return {
     update_id: updateId,
@@ -36,6 +37,7 @@ function rawMessage(updateId, {
       chat: { id: chatId, type: chatType },
       from: { id: senderId, is_bot: false, first_name: 'Owner' },
       text,
+      ...(entities === null ? {} : { entities }),
       ...(threadId === null ? {} : { message_thread_id: threadId }),
     },
   }
@@ -50,9 +52,13 @@ function fixture() {
     stateStore: state,
     engagementPolicy: new EngagementPolicy({
       ownerUserId: '42',
-      allowedChatIds: new Set(),
+      allowedChatIds: new Set(['-100123']),
       allowedChannelIds: new Set(),
-    }, { botUserId: '500', botUsername: 'bridge_bot' }),
+    }, {
+      botUserId: '500',
+      botUsername: 'bridge_bot',
+      groupGate: { evaluate: () => ({ deliver: true, reason: 'test_group_gate' }) },
+    }),
     sessionLabel: 'tg-engage',
     ownerUserId: '42',
     workerId: 'relay-test',
@@ -70,7 +76,7 @@ function fixture() {
   return { state, control, dispatcher, seed, tick: ms => { now += ms } }
 }
 
-test('/away arms pending, acks once, and leaves ordinary traffic queued', async t => {
+test('/away arms pending, acks once, and leaves ordinary group traffic queued', async t => {
   const { state, control, dispatcher, seed } = fixture()
   t.after(() => state.close())
 
@@ -84,15 +90,15 @@ test('/away arms pending, acks once, and leaves ordinary traffic queued', async 
   assert.equal(state.getRelayJob('telegram:11'), null, 'command must never become a relay job')
 
   // Ordinary messages during away stay durably queued — no claims, no jobs.
-  seed(12, { text: 'first while away' })
-  seed(13, { text: 'second while away' })
+  seed(12, { text: 'first while away', chatId: -100123, chatType: 'supergroup' })
+  seed(13, { text: 'second while away', chatId: -100123, chatType: 'supergroup' })
   result = await dispatcher.drainOnce()
   assert.equal(result.claimed, 0)
   assert.equal(state.countQueuedUpdates(), 2)
   assert.equal(state.getRelayJob('telegram:12'), null)
 })
 
-test('admin @bot mention releases away and flushes the backlog once, in order', async t => {
+test('owner DM passes during away without releasing it', async t => {
   const { state, control, dispatcher, seed } = fixture()
   t.after(() => state.close())
 
@@ -100,24 +106,49 @@ test('admin @bot mention releases away and flushes the backlog once, in order', 
   await dispatcher.drainOnce()
   control.handleAckSent(`${AWAY_ACK_PREFIX}11`, 2_000)
 
-  seed(12, { text: 'first while away' })
-  seed(13, { text: 'second while away' })
-  seed(14, { text: '@bridge_bot 醒醒' })
+  seed(12, { text: 'group backlog', chatId: -100123, chatType: 'supergroup' })
+  seed(13, { text: 'owner DM stays open' })
 
-  // The release pass claims only the mention, clears away, and requeues it.
+  const result = await dispatcher.drainOnce()
+  assert.equal(result.claimed, 1)
+  assert.equal(control.isAway(2_000), true)
+  assert.ok(state.getRelayJob('telegram:13'))
+  assert.equal(state.getRelayJob('telegram:12'), null)
+  assert.equal(state.countQueuedUpdates(), 1)
+})
+
+test('owner @bot mention in a group releases away and passes immediately', async t => {
+  const { state, control, dispatcher, seed } = fixture()
+  t.after(() => state.close())
+
+  seed(11, { text: '/away 15m' })
+  await dispatcher.drainOnce()
+  control.handleAckSent(`${AWAY_ACK_PREFIX}11`, 2_000)
+
+  seed(12, { text: 'first while away', chatId: -100123, chatType: 'supergroup' })
+  seed(13, { text: 'second while away', chatId: -100123, chatType: 'supergroup' })
+  seed(14, {
+    text: '@bridge_bot 醒醒',
+    chatId: -100123,
+    chatType: 'supergroup',
+    entities: [{ type: 'mention', offset: 0, length: 11 }],
+  })
+
+  // The mention itself is delivered immediately; older group backlog remains
+  // queued for the next ordinary drain.
   let result = await dispatcher.drainOnce()
   assert.equal(result.claimed, 1)
   assert.equal(control.isAway(2_000), false)
-  assert.equal(state.countQueuedUpdates(), 3, 'mention returns to the queue for the normal pipeline')
+  assert.ok(state.getRelayJob('telegram:14'))
+  assert.deepEqual(state.getRelayJob('telegram:14').payload.dispatch, { bypassCoalesce: true })
+  assert.equal(state.countQueuedUpdates(), 2)
 
-  // The very next normal drain moves the whole backlog into relay jobs.
+  // The next normal drain moves the older group backlog into relay jobs.
   result = await dispatcher.drainOnce()
-  assert.equal(result.claimed, 3)
-  for (const updateId of ['12', '13', '14']) {
+  assert.equal(result.claimed, 2)
+  for (const updateId of ['12', '13']) {
     assert.ok(state.getRelayJob(`telegram:${updateId}`), `relay job for update ${updateId}`)
   }
-  const jobs = ['12', '13', '14'].map(id => state.getRelayJob(`telegram:${id}`))
-  assert.ok(jobs[0].createdAtMs <= jobs[1].createdAtMs && jobs[1].createdAtMs <= jobs[2].createdAtMs)
 })
 
 test('a non-admin mention never releases away', async t => {
@@ -128,7 +159,13 @@ test('a non-admin mention never releases away', async t => {
   await dispatcher.drainOnce()
   control.handleAckSent(`${AWAY_ACK_PREFIX}11`, 2_000)
 
-  seed(12, { text: '@bridge_bot hello', senderId: 77 })
+  seed(12, {
+    text: '@bridge_bot hello',
+    senderId: 77,
+    chatId: -100123,
+    chatType: 'supergroup',
+    entities: [{ type: 'mention', offset: 0, length: 11 }],
+  })
   const result = await dispatcher.drainOnce()
   assert.equal(result.claimed, 0)
   assert.equal(control.isAway(2_000), true)
@@ -141,7 +178,7 @@ test('away expiry reopens the pipeline without any command', async t => {
   seed(11, { text: '/away 1m' })
   await dispatcher.drainOnce()
   control.handleAckSent(`${AWAY_ACK_PREFIX}11`, 1_000)
-  seed(12, { text: 'queued during away' })
+  seed(12, { text: 'queued during away', chatId: -100123, chatType: 'supergroup' })
   assert.equal((await dispatcher.drainOnce()).claimed, 0)
 
   tick(61_000)
