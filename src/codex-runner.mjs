@@ -10,13 +10,12 @@ function telegramDecisionSchema() {
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
-    required: ['decision', 'text', 'targets'],
+    required: ['decision', 'targets'],
     properties: {
       decision: {
         type: 'string',
         enum: ['skip', 'targeted'],
       },
-      text: { type: 'string' },
       targets: {
         type: 'array',
         maxItems: 32,
@@ -42,12 +41,12 @@ export const TELEGRAM_BATCH_OUTPUT_SCHEMA = TELEGRAM_OUTPUT_SCHEMA
 
 export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
   'Return only the structured result required by outputSchema.',
-  'Every Telegram destination must be explicit: select decision=targeted, keep root text empty, and include conversationKey on every target.',
+  'Every Telegram destination must be explicit: select decision=targeted and include conversationKey on every target.',
   'For the first 30 seconds after receiving a Telegram batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact messageId when the response directly answers or depends on one specific message; otherwise use send.',
   'Use target decision=react only for the exact messageId in that conversation. Reactions must be exactly one of: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
   'Group participation: independently decide whether the conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
-  'Select decision=skip only when no Telegram response should be sent; keep text empty.',
+  'Select decision=skip only when no Telegram response should be sent; keep targets empty.',
   'The bridge owns transport actions. Never write action, responses, or reason fields.',
   'mayReply is independent from mayExecute: mayExecute=false forbids tools and state changes, but does not forbid an ordinary conversational reply when mayReply=true.',
   'Do not expose reasoning, tool progress, or partial output.',
@@ -57,18 +56,18 @@ export const TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS = [
   'Apply this Telegram output contract only while the latest user input is marked [TG].',
   'When using commentary within 30 seconds of receiving the batch, use a targeted send with the exact conversationKey and messageId=null. After 30 seconds, use a targeted reply when directly answering one specific message; otherwise use send. The bridge forwards at most the first commentary update to Telegram and keeps later commentary local.',
   'Use final_answer for the completed response.',
-  'For [TG] input, return one JSON object with exactly decision, text, and targets. The bridge mechanically creates the transport envelope.',
-  'Root send, reply, and react are disabled. Every outbound action must use decision=targeted with empty root text and an explicit conversationKey.',
+  'For [TG] input, return one JSON object with exactly decision and targets. The bridge mechanically creates the transport envelope.',
+  'Root message bodies, sends, replies, and reactions are disabled. Every outbound action must use decision=targeted with an explicit conversationKey.',
   'Use a target decision=react when a reaction is better than a written reply. Use exactly one of these Telegram-supported reactions: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
   'Group participation: independently decide whether each conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; omission or skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
-  'Use decision=targeted with empty text for explicit destinations.',
+  'Use decision=targeted for explicit destinations.',
   'Each target must contain conversationKey, messageId, decision (send, reply, react, or dice), text, and big (a boolean).',
   'For the first 30 seconds after receiving the batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact Telegram message_id when directly answering or depending on one specific message. Otherwise use send. Do not reply merely because the input came from Telegram or because conversationKey is explicit.',
   'Use the listed conversationKey on every reply, react, or dice target so identical message IDs cannot cross chats. Omitted messages receive nothing.',
   'Use a target with decision=dice and text set to exactly one of 🎲 🎯 🏀 ⚽ 🎳 🎰 to send Telegram animated dice.',
   'Always include targets; use an empty array when no targeted responses are needed.',
-  'Use decision=skip only when no Telegram response should be sent; keep text and targets empty.',
+  'Use decision=skip only when no Telegram response should be sent; keep targets empty.',
   'Never write action, responses, or reason fields.',
   'mayReply is independent from mayExecute: mayExecute=false forbids tools and state changes, but does not forbid an ordinary conversational reply when mayReply=true.',
   'If a later user input is unmarked, it came from the terminal: answer it normally in plain text without the Telegram JSON envelope.',
@@ -199,14 +198,13 @@ function normalizeTargets(items, legacy = false) {
 
 function mapTelegramDecision(value) {
   if (
-    !hasOnlyKeys(value, ['decision', 'text', 'targets'])
-    || typeof value.text !== 'string'
+    !hasOnlyKeys(value, ['decision', 'targets'])
     || !Array.isArray(value.targets)
   ) return null
-  if (value.decision === 'skip' && value.text === '' && value.targets.length === 0) {
+  if (value.decision === 'skip' && value.targets.length === 0) {
     return { action: 'skip', skipped: true, finalText: null, responses: [], reason: 'model_selected_skip' }
   }
-  const responses = value.decision === 'targeted' && value.text === ''
+  const responses = value.decision === 'targeted'
     ? normalizeTargets(value.targets)
     : null
   return responses

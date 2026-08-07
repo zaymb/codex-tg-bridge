@@ -178,7 +178,6 @@ function batch() {
 function targeted(conversationKey, messageId, decision, text, big = false) {
   return {
     decision: 'targeted',
-    text: '',
     targets: [{ conversationKey, messageId, decision, text, big }],
   }
 }
@@ -899,7 +898,6 @@ test('forwards only the first structured commentary decision as progress', async
         phase: 'commentary',
         text: JSON.stringify({
           decision: 'targeted',
-          text: '',
           targets: [{
             conversationKey: '42',
             messageId: null,
@@ -945,7 +943,6 @@ test('fails closed when final output omits one of several unforwarded commentary
       phase: 'commentary',
       text: JSON.stringify({
         decision: 'targeted',
-        text: '',
         targets: [
           { conversationKey: '42', messageId: '10', decision: 'reply', text: 'first draft', big: false },
           { conversationKey: '42', messageId: '11', decision: 'reply', text: 'second draft', big: false },
@@ -962,7 +959,6 @@ test('fails closed when final output omits one of several unforwarded commentary
       phase: 'final_answer',
       text: JSON.stringify({
         decision: 'targeted',
-        text: '',
         targets: [
           { conversationKey: '42', messageId: '11', decision: 'reply', text: 'second final', big: false },
         ],
@@ -1003,7 +999,7 @@ test('accepts final output that preserves every unforwarded commentary target', 
       id: 'commentary-multi-target',
       type: 'agentMessage',
       phase: 'commentary',
-      text: JSON.stringify({ decision: 'targeted', text: '', targets }),
+      text: JSON.stringify({ decision: 'targeted', targets }),
     },
   })
   setup.app.emit('notification:item/completed', {
@@ -1013,7 +1009,7 @@ test('accepts final output that preserves every unforwarded commentary target', 
       id: 'final-both-targets',
       type: 'agentMessage',
       phase: 'final_answer',
-      text: JSON.stringify({ decision: 'targeted', text: '', targets }),
+      text: JSON.stringify({ decision: 'targeted', targets }),
     },
   })
   setup.app.emit('notification:turn/completed', {
@@ -1162,7 +1158,7 @@ test('reports malformed Telegram decisions as job failures instead of silent ski
     item: {
       type: 'agentMessage',
       phase: 'final_answer',
-      text: JSON.stringify({ decision: 'targeted', text: '', targets: [] }),
+      text: JSON.stringify({ decision: 'targeted', targets: [] }),
     },
   })
   setup.app.emit('notification:turn/completed', {
@@ -1220,7 +1216,7 @@ test('family-group owner messages may skip when there is genuinely nothing to ad
     item: {
       type: 'agentMessage',
       phase: 'final_answer',
-      text: JSON.stringify({ decision: 'skip', text: '', targets: [] }),
+      text: JSON.stringify({ decision: 'skip', targets: [] }),
     },
   })
   setup.app.emit('notification:turn/completed', {
@@ -1777,7 +1773,7 @@ test('materializes relayed photos before starting Codex and keeps base64 out of 
       items: [{
         type: 'agentMessage',
         phase: 'final_answer',
-        text: JSON.stringify({ decision: 'skip', text: '', targets: [] }),
+        text: JSON.stringify({ decision: 'skip', targets: [] }),
       }],
     },
   })
@@ -1898,7 +1894,7 @@ test('labels a legacy relay correction without teaching the retired rule', async
     item: {
       type: 'agentMessage',
       phase: 'final_answer',
-      text: JSON.stringify({ decision: 'skip', text: '', targets: [] }),
+      text: JSON.stringify({ decision: 'skip', targets: [] }),
     },
   })
   setup.app.emit('notification:turn/completed', {

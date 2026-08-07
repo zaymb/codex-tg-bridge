@@ -49,7 +49,6 @@ function sendCompletedTurn(connection, { threadId, turnId, output, status = 'com
 function targetedSend(conversationKey, text) {
   return {
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey,
       messageId: null,
@@ -110,7 +109,8 @@ test('accepts only explicitly routed legacy JSON during rolling deployment', () 
     TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.items.properties.messageId.type,
     ['string', 'null'],
   )
-  assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.required, ['decision', 'text', 'targets'])
+  assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.required, ['decision', 'targets'])
+  assert.equal(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.text, undefined)
   assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.items.required, [
     'conversationKey', 'messageId', 'decision', 'text', 'big',
   ])
@@ -132,14 +132,12 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
   for (const decision of ['send', 'reply', 'react']) {
     assert.equal(parseTelegramStructuredOutput(JSON.stringify({
       decision,
-      text: 'root actions are forbidden',
       targets: [],
     })).invalid, true)
   }
 
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey: '-10030',
       messageId: null,
@@ -163,7 +161,6 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
 
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey: '-10020',
       messageId: '21',
@@ -187,7 +184,6 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
 
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey: '-10020',
       messageId: '20',
@@ -211,7 +207,6 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
 
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'skip',
-    text: '',
     targets: [],
   })), {
     action: 'skip',
@@ -225,7 +220,6 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
 test('marks malformed fixed Telegram decisions invalid instead of silently skipping', () => {
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{ decision: 'reply', text: 'missing target', big: false }],
   })), {
     action: 'invalid',
@@ -246,7 +240,6 @@ test('marks malformed fixed Telegram decisions invalid instead of silently skipp
   })
   assert.equal(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey: '-10020',
       messageId: '20',
@@ -257,7 +250,6 @@ test('marks malformed fixed Telegram decisions invalid instead of silently skipp
   })).invalid, true)
   assert.equal(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
-    text: '',
     targets: [{
       conversationKey: '-10020',
       messageId: null,
@@ -298,11 +290,17 @@ test('rejects removed legacy aliases and duplicate root plus targeted replies', 
   })
 })
 
-test('rejects an omitted root text field from a legacy targeted reply', () => {
+test('rejects root text in the fixed Telegram decision shape', () => {
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
-    action: 'send',
-    responses: [{ conversationKey: '-10020', messageId: '6957', text: 'targeted answer' }],
-    reason: 'selective reply',
+    decision: 'targeted',
+    text: 'duplicate reply that caused the 2026-08-07 incident',
+    targets: [{
+      conversationKey: '-10020',
+      messageId: '6957',
+      decision: 'reply',
+      text: 'targeted answer',
+      big: false,
+    }],
   })), {
     action: 'invalid',
     skipped: false,

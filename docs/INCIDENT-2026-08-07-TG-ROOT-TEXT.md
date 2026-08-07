@@ -1,7 +1,7 @@
 # Incident: targeted Telegram replies rejected as malformed
 
 Date: 2026-08-07 AEST  
-Status: diagnosed; fix not yet implemented
+Status: fixed in isolated worktree; not deployed
 
 ## Impact
 
@@ -42,7 +42,9 @@ so a model can produce only:
 - `decision: "targeted"` plus one or more explicit targets; or
 - `decision: "skip"` plus an empty target list.
 
-Do not restart or deploy the live connector as part of this report.
+The model-facing schema and parser now use only `decision` and `targets`.
+The connector continues to generate the relay's internal empty `text` value.
+The live connector has not been restarted or deployed.
 
 ## Acceptance checks
 
@@ -51,3 +53,5 @@ Do not restart or deploy the live connector as part of this report.
    retain their current routing behavior in tests.
 3. A fixture matching the rejected 2026-08-07 output is rejected before relay
    delivery rather than becoming a silent Telegram failure.
+
+All 412 repository tests pass after the change.

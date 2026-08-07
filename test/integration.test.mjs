@@ -49,7 +49,6 @@ test('runs Telegram to Codex to Telegram and resumes the thread after runtime re
           phase: 'final_answer',
           text: JSON.stringify({
             decision: 'targeted',
-            text: '',
             targets: [{
               conversationKey: '42',
               messageId: null,
