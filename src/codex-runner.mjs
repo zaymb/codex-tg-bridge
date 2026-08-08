@@ -6,7 +6,7 @@ import {
   externalFeedTag,
 } from './channel-trust.mjs'
 
-function telegramDecisionSchema() {
+function telegramDecisionSchema({ requireTextResponse = false } = {}) {
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
@@ -14,10 +14,11 @@ function telegramDecisionSchema() {
     properties: {
       decision: {
         type: 'string',
-        enum: ['skip', 'targeted'],
+        enum: requireTextResponse ? ['targeted'] : ['skip', 'targeted'],
       },
       targets: {
         type: 'array',
+        ...(requireTextResponse ? { minItems: 1 } : {}),
         maxItems: 32,
         items: {
           type: 'object',
@@ -26,7 +27,10 @@ function telegramDecisionSchema() {
           properties: {
             conversationKey: { type: 'string', minLength: 1 },
             messageId: { type: ['string', 'null'], pattern: '^\\d+$' },
-            decision: { type: 'string', enum: ['send', 'reply', 'react', 'dice'] },
+            decision: {
+              type: 'string',
+              enum: requireTextResponse ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice'],
+            },
             text: { type: 'string', minLength: 1 },
             big: { type: 'boolean' },
           },
@@ -38,6 +42,10 @@ function telegramDecisionSchema() {
 
 export const TELEGRAM_OUTPUT_SCHEMA = telegramDecisionSchema()
 export const TELEGRAM_BATCH_OUTPUT_SCHEMA = TELEGRAM_OUTPUT_SCHEMA
+
+export function telegramOutputSchema({ requireTextResponse = false } = {}) {
+  return telegramDecisionSchema({ requireTextResponse })
+}
 
 export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
   'Return only the structured result required by outputSchema.',

@@ -11,6 +11,7 @@ import {
   TELEGRAM_OUTPUT_INSTRUCTIONS,
   TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS,
   TELEGRAM_BATCH_OUTPUT_SCHEMA,
+  telegramOutputSchema,
 } from '../src/codex-runner.mjs'
 import { StateStore } from '../src/state-store.mjs'
 import { startFakeAppServer } from './fake-app-server.mjs'
@@ -75,6 +76,14 @@ test('Telegram decision prompts preserve independent group interest without forc
   assert.match(TELEGRAM_OUTPUT_INSTRUCTIONS, /After 30 seconds.*decision=reply/iu)
   assert.match(TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS, /first 30 seconds.*decision=send/iu)
   assert.match(TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS, /Do not reply merely.*conversationKey is explicit/iu)
+})
+
+test('a required family participation turn cannot select skip or a reaction-only response', () => {
+  const schema = telegramOutputSchema({ requireTextResponse: true })
+  assert.deepEqual(schema.properties.decision.enum, ['targeted'])
+  assert.equal(schema.properties.targets.minItems, 1)
+  assert.deepEqual(schema.properties.targets.items.properties.decision.enum, ['send', 'reply'])
+  assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.decision.enum, ['skip', 'targeted'])
 })
 
 test('accepts only explicitly routed legacy JSON during rolling deployment', () => {

@@ -108,6 +108,7 @@ export class ConnectorSupervisor {
     let connected = false
     let disengaged = false
     let lastHeartbeatAtMs = null
+    let runtimeStatus = null
     let heartbeatTimer = null
     const errorLines = []
     const stdout = createInterface({ input: child.stdout, crlfDelay: Infinity })
@@ -138,6 +139,36 @@ export class ConnectorSupervisor {
         if (event.receipt.status !== 'sent') this.#deliveryAlert(event.receipt)
         return
       }
+      if (event?.event === 'local_connector_runtime_status') {
+        if (
+          typeof event.sessionId !== 'string'
+          || !event.sessionId
+          || !['here', 'working', 'blocked'].includes(event.state)
+          || !Number.isFinite(event.observedAtMs)
+          || typeof event.basis !== 'string'
+          || !event.basis
+        ) return
+        runtimeStatus = {
+          sessionId: event.sessionId,
+          state: event.state,
+          observedAtMs: event.observedAtMs,
+          basis: event.basis,
+        }
+        this.#writeStatus(connected ? 'connected' : 'connecting', {
+          connectorPid: child.pid ?? null,
+          ...(lastHeartbeatAtMs === null
+            ? {}
+            : {
+                lastHeartbeatAtMs,
+                heartbeatExpiresAtMs: lastHeartbeatAtMs + this.#heartbeatTimeoutMs,
+                session: {
+                  ...runtimeStatus,
+                  validUntilMs: lastHeartbeatAtMs + this.#heartbeatTimeoutMs,
+                },
+              }),
+        })
+        return
+      }
       if (!['local_connector_ready', 'local_connector_heartbeat'].includes(event?.event)) return
       this.#lastFailure = null
       connected = true
@@ -146,6 +177,14 @@ export class ConnectorSupervisor {
         connectorPid: child.pid ?? null,
         lastHeartbeatAtMs,
         heartbeatExpiresAtMs: lastHeartbeatAtMs + this.#heartbeatTimeoutMs,
+        ...(runtimeStatus
+          ? {
+              session: {
+                ...runtimeStatus,
+                validUntilMs: lastHeartbeatAtMs + this.#heartbeatTimeoutMs,
+              },
+            }
+          : {}),
       })
       clearTimeout(heartbeatTimer)
       heartbeatTimer = setTimeout(() => {

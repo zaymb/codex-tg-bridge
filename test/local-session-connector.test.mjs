@@ -138,6 +138,49 @@ function repairGroupBatch({ peer = false } = {}) {
   }
 }
 
+function familyDiscussionBatch({ direct = false, silence = false } = {}) {
+  const ownerTexts = direct
+    ? [silence ? '赫不用回复这条' : '赫呢，一起来想']
+    : ['我甚至想不出来', '我的欲望早被前额叶 dismiss 了']
+  return {
+    version: 1,
+    type: 'job_batch',
+    batch: {
+      batchId: `batch:telegram:family-discussion:${direct ? 'direct' : 'multi'}`,
+      jobs: ownerTexts.flatMap((text, index) => ([
+        {
+          jobId: `telegram:owner:${index}`,
+          payload: {
+            text,
+            telegramContext: {
+              chatId: '-100123',
+              conversationKey: '-100123',
+              messageId: String(100 + (index * 2)),
+              senderId: '42',
+              senderIsBot: false,
+              senderDisplayName: 'Owner',
+            },
+          },
+        },
+        ...(direct ? [] : [{
+          jobId: `telegram:peer:${index}`,
+          payload: {
+            text: 'peer response',
+            telegramContext: {
+              chatId: '-100123',
+              conversationKey: '-100123',
+              messageId: String(101 + (index * 2)),
+              senderId: '99',
+              senderIsBot: true,
+              senderDisplayName: 'Peer',
+            },
+          },
+        }]),
+      ])),
+    },
+  }
+}
+
 function batch() {
   return {
     version: 1,
@@ -1234,6 +1277,57 @@ test('family-group owner messages may skip when there is genuinely nothing to ad
   })
 })
 
+test('multi-message family discussion requires this agent to participate independently of peer replies', async t => {
+  const setup = fixture({ repairChatIds: new Set(['-100123']) })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+
+  setup.relay.emit('frame', familyDiscussionBatch())
+  await setup.connector.idle()
+
+  const started = setup.app.calls.find(call => call.method === 'turn/start')
+  assert.deepEqual(started.params.outputSchema.properties.decision.enum, ['targeted'])
+  assert.deepEqual(
+    started.params.outputSchema.properties.targets.items.properties.decision.enum,
+    ['send', 'reply'],
+  )
+  const requirement = JSON.parse(
+    started.params.additionalContext.telegram_participation_requirement.value,
+  )
+  assert.equal(requirement.kind, 'independent_family_participation')
+  assert.deepEqual(requirement.requiredConversationKeys, ['-100123'])
+  assert.match(requirement.rule, /Peer replies do not satisfy/iu)
+})
+
+test('a direct family-group invitation requires participation even as one message', async t => {
+  const setup = fixture({ repairChatIds: new Set(['-100123']) })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+
+  setup.relay.emit('frame', familyDiscussionBatch({ direct: true }))
+  await setup.connector.idle()
+
+  const started = setup.app.calls.find(call => call.method === 'turn/start')
+  assert.deepEqual(started.params.outputSchema.properties.decision.enum, ['targeted'])
+  assert.match(
+    JSON.parse(started.params.additionalContext.telegram_participation_requirement.value).reason,
+    /directly included/iu,
+  )
+})
+
+test('an explicit family-group silence request keeps skip available', async t => {
+  const setup = fixture({ repairChatIds: new Set(['-100123']) })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+
+  setup.relay.emit('frame', familyDiscussionBatch({ direct: true, silence: true }))
+  await setup.connector.idle()
+
+  const started = setup.app.calls.find(call => call.method === 'turn/start')
+  assert.deepEqual(started.params.outputSchema.properties.decision.enum, ['skip', 'targeted'])
+  assert.equal(started.params.additionalContext.telegram_participation_requirement, undefined)
+})
+
 test('shared admission loser still sees the owner message but receives no execution authority', async t => {
   const claims = []
   const setup = fixture({
@@ -1543,8 +1637,12 @@ test('automatically denies approval requests originating from an untrusted group
 
 test('reports busy state for local TUI turns and becomes available after completion', async t => {
   const setup = fixture()
+  const runtimeStatuses = []
+  setup.connector.on('runtimeStatus', status => runtimeStatuses.push(status))
   t.after(() => setup.connector.close())
   await setup.connector.start()
+  assert.equal(runtimeStatuses.at(-1).state, 'here')
+  assert.equal(runtimeStatuses.at(-1).sessionId, 'session-a')
 
   setup.app.emit('notification:turn/started', {
     threadId: 'thread-a',
@@ -1552,6 +1650,8 @@ test('reports busy state for local TUI turns and becomes available after complet
   })
   await setup.connector.idle()
   assert.equal(setup.relay.frames.at(-1).acceptingJobs, false)
+  assert.equal(runtimeStatuses.at(-1).state, 'working')
+  assert.match(runtimeStatuses.at(-1).basis, /turn started/iu)
 
   setup.app.emit('notification:turn/completed', {
     threadId: 'thread-a',
@@ -1559,6 +1659,8 @@ test('reports busy state for local TUI turns and becomes available after complet
   })
   await setup.connector.idle()
   assert.equal(setup.relay.frames.at(-1).acceptingJobs, true)
+  assert.equal(runtimeStatuses.at(-1).state, 'here')
+  assert.match(runtimeStatuses.at(-1).basis, /turn completed/iu)
 })
 
 test('never sends a mixed Telegram and terminal turn back to Telegram', async t => {

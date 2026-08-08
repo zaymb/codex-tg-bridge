@@ -123,6 +123,53 @@ test('persists the latest Telegram delivery result across heartbeat status updat
   await running
 })
 
+test('publishes a session runtime state with the channel heartbeat validity window', async () => {
+  const children = []
+  const statuses = []
+  let now = 10_000
+  const controller = new AbortController()
+  const supervisor = new ConnectorSupervisor({
+    command: '/usr/local/bin/node',
+    spawnImpl() {
+      const child = fakeChild(450 + children.length)
+      children.push(child)
+      return child
+    },
+    statusWriter: status => statuses.push(status),
+    clock: () => now,
+    waitImpl: async () => {},
+    heartbeatTimeoutMs: 1_000,
+  })
+
+  const running = supervisor.run({ signal: controller.signal })
+  await waitFor(() => children.length === 1)
+  children[0].stdout.write(`${JSON.stringify({
+    event: 'local_connector_runtime_status',
+    sessionId: '019f9d8b-2d07-7343-abaa-95dcdc5dc1a2',
+    state: 'working',
+    observedAtMs: 9_900,
+    basis: 'app-server turn started',
+  })}\n`)
+  children[0].stdout.write(`${JSON.stringify({ event: 'local_connector_heartbeat' })}\n`)
+
+  await waitFor(() => statuses.some(status => status.session?.state === 'working'))
+  const connected = statuses.filter(status => status.status === 'connected').at(-1)
+  assert.deepEqual(connected.session, {
+    sessionId: '019f9d8b-2d07-7343-abaa-95dcdc5dc1a2',
+    state: 'working',
+    observedAtMs: 9_900,
+    basis: 'app-server turn started',
+    validUntilMs: 11_000,
+  })
+
+  now = 10_500
+  children[0].stdout.write(`${JSON.stringify({ event: 'local_connector_heartbeat' })}\n`)
+  await waitFor(() => statuses.some(status => status.session?.validUntilMs === 11_500))
+
+  controller.abort()
+  await running
+})
+
 test('writes an owner-only atomic channel status file', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'tg-channel-status-'))
   const path = join(directory, 'nested', 'status.json')

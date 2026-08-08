@@ -54,6 +54,15 @@ ownership for an otherwise authorized Telegram message. Other agents still
   Models never hand-write transport `action`, `responses`, or `reason` fields.
   Missing or malformed final decisions fail the accepted job visibly instead
   of being recorded as an intentional skip.
+- Family-group participation is settled per agent, not per answer. When the
+  owner contributes a multi-message discussion or directly includes Elio or
+  both agents, peer replies cannot discharge Elio's participation. That turn's
+  schema requires a text response; an explicit request for silence still wins.
+  This is intentionally narrower than acknowledging every family-group message.
+- The local connector publishes `here`, `working`, and approval-`blocked` from
+  app-server events. Its supervisor binds those states to the existing channel
+  heartbeat expiry before writing them to the owner-only channel status file;
+  stale process presence never becomes a session state.
 - Rolling deployment temporarily accepts the previous well-formed JSON action
   envelope and logs each use as `local_connector_legacy_output`. Remove that
   compatibility parser after seven consecutive production days with zero such

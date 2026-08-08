@@ -154,6 +154,13 @@ export async function main(env = process.env) {
   const disengaged = new Promise(resolve => { resolveDisengaged = resolve })
   let outcome = { disengaged: false }
   try {
+    connector.on('runtimeStatus', status => {
+      console.log(JSON.stringify({
+        level: 'info',
+        event: 'local_connector_runtime_status',
+        ...status,
+      }))
+    })
     connector.on('relayStatus', status => {
       if (status.status === 'disengaged') {
         console.log(JSON.stringify({
