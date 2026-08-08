@@ -241,7 +241,7 @@ the exact group is killed; the default is 2000 ms. `relayCloseGraceMs` applies
 the same 2000 ms default to the detached SSH/local relay process. It installs
 no launchd service.
 
-The checked contract fixture targets local `codex-cli 0.144.1`. Regenerate and
+The checked contract fixture targets local `codex-cli 0.147.0`. Regenerate and
 review it whenever Codex CLI changes; startup fails closed on a version mismatch.
 
 ### Temporary local Opus 4.1 backend

@@ -134,11 +134,20 @@ try {
   const result = await runner.runTurn({
     conversationKey: 'local-smoke',
     ownerDm: false,
-    text: 'This is a transport smoke test. Return action=send, text exactly TG_BRIDGE_SMOKE_OK, and a short reason. Do not use tools.',
+    text: 'This is a transport smoke test. Return one targeted send to conversationKey local-smoke with text exactly TG_BRIDGE_SMOKE_OK. Do not use tools.',
     telegramContext: { eventType: 'local_smoke' },
     clientUserMessageId: 'local-smoke-1',
   })
-  if (result.skipped || result.finalText !== 'TG_BRIDGE_SMOKE_OK') {
+  const [response] = result.responses ?? []
+  const accepted = !result.skipped
+    && result.action === 'targeted'
+    && result.responses?.length === 1
+    && response?.conversationKey === 'local-smoke'
+    && response?.messageId === null
+    && response?.action === 'send'
+    && response?.text === 'TG_BRIDGE_SMOKE_OK'
+    && response?.isBig === false
+  if (!accepted) {
     throw new Error(`unexpected smoke result: ${JSON.stringify(result)}`)
   }
   let interruptedTurnId = null

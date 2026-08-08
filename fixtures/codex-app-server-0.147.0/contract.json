@@ -1,0 +1,67 @@
+{
+  "protocol": "codex-app-server",
+  "codexVersion": "codex-cli 0.147.0",
+  "capturedAt": "2026-08-08T04:56:15.666Z",
+  "schemas": {
+    "initialize": {
+      "path": "v1/InitializeParams.json",
+      "sha256": "6f0094be9a65242ec779a40794cbd4fdfa32fca1e45084a16adfb50501d33ea2"
+    },
+    "thread/start": {
+      "path": "v2/ThreadStartParams.json",
+      "sha256": "792e2f32e37cece971bd616664ea2053741acbed4e9c92e9d1766427718f2ecd"
+    },
+    "thread/resume": {
+      "path": "v2/ThreadResumeParams.json",
+      "sha256": "7d9ff4b7d83702448715ada355a9713af6f71beaf6fcfcb08c4f03ac52842813"
+    },
+    "turn/start": {
+      "path": "v2/TurnStartParams.json",
+      "sha256": "ff2e7e0796fbe2ad99e5ec7d489cc8c8630b75f2ab8f17857711107587e3197d"
+    },
+    "turn/interrupt": {
+      "path": "v2/TurnInterruptParams.json",
+      "sha256": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b"
+    },
+    "model/list": {
+      "path": "v2/ModelListParams.json",
+      "sha256": "de29a536c00a5b8f46f34dba417dabd93365305571a8ed200e33bea85db68b5a"
+    },
+    "thread/started": {
+      "path": "v2/ThreadStartedNotification.json",
+      "sha256": "23564ee066724ea02da74faeaa0b2ba5a092de2686fc9209cf41026b15b6ae3c"
+    },
+    "turn/started": {
+      "path": "v2/TurnStartedNotification.json",
+      "sha256": "15cb5196aa661487fce238c0f918dd629ea85cbc89a08fce846f296c5e33268c"
+    },
+    "turn/completed": {
+      "path": "v2/TurnCompletedNotification.json",
+      "sha256": "be5938b288e6b36b3f46585f2878f7a88150fc3f56fb373a6c961eea838cfdd6"
+    },
+    "item/started": {
+      "path": "v2/ItemStartedNotification.json",
+      "sha256": "f6677d223483607c666c56b2b1cf1e872046cdbed4d025deadd853f23831656c"
+    },
+    "item/completed": {
+      "path": "v2/ItemCompletedNotification.json",
+      "sha256": "cfbd72e98b6103825a1e6b2393fc82472b7f2d85d57a5263cc6e4fff5fde1b5f"
+    },
+    "error": {
+      "path": "v2/ErrorNotification.json",
+      "sha256": "0c20c2cdee947cc249a1ea70063469e6fdde83dfa1b7b6abc04dfe050902241d"
+    },
+    "item/commandExecution/requestApproval": {
+      "path": "CommandExecutionRequestApprovalParams.json",
+      "sha256": "4e47e8fdb5432c9a709377064b3bed28f0a491fef4ca1e60ef3893dbbf98b9ad"
+    },
+    "item/fileChange/requestApproval": {
+      "path": "FileChangeRequestApprovalParams.json",
+      "sha256": "13848b26814c286ad6425a20d01c1691c86790e1f9e2529399677a8a22fe0d18"
+    },
+    "item/permissions/requestApproval": {
+      "path": "PermissionsRequestApprovalParams.json",
+      "sha256": "c6d165e1b0c65d5dcf1e099b4c226c7e4dad79fe2b88b03621a1fc6c1d3c86c2"
+    }
+  }
+}
