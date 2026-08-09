@@ -970,7 +970,65 @@ test('forwards only the first structured commentary decision as progress', async
   )
 })
 
-test('fails closed when final output omits one of several unforwarded commentary targets', async t => {
+test('accepts final output after a react-only first commentary', async t => {
+  const setup = fixture()
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+
+  setup.relay.emit('frame', batch())
+  await setup.connector.idle()
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-tg',
+    item: {
+      id: 'commentary-react',
+      type: 'agentMessage',
+      phase: 'commentary',
+      text: JSON.stringify({
+        decision: 'targeted',
+        targets: [{
+          conversationKey: '42',
+          messageId: '10',
+          decision: 'react',
+          text: '👀',
+          big: false,
+        }],
+      }),
+    },
+  })
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-tg',
+    item: {
+      id: 'final-one-target',
+      type: 'agentMessage',
+      phase: 'final_answer',
+      text: JSON.stringify({
+        decision: 'targeted',
+        targets: [
+          { conversationKey: '42', messageId: '11', decision: 'reply', text: 'second final', big: false },
+        ],
+      }),
+    },
+  })
+  setup.app.emit('notification:turn/completed', {
+    threadId: 'thread-a',
+    turn: { id: 'turn-tg', status: 'completed' },
+  })
+  await setup.connector.idle()
+
+  assert.equal(setup.relay.frames.some(frame => frame.type === 'job_progress'), false)
+  assert.equal(setup.relay.frames.at(-1).type, 'job_result')
+  assert.deepEqual(setup.relay.frames.at(-1).result.responses, [{
+    conversationKey: '42',
+    action: 'send',
+    messageId: null,
+    text: 'second final',
+    isBig: false,
+  }])
+})
+
+test('does not inspect later commentary when the first commentary is ineligible', async t => {
   const setup = fixture()
   t.after(() => setup.connector.close())
   await setup.connector.start()
@@ -997,14 +1055,37 @@ test('fails closed when final output omits one of several unforwarded commentary
     threadId: 'thread-a',
     turnId: 'turn-tg',
     item: {
-      id: 'final-one-target',
+      id: 'commentary-later-eligible',
+      type: 'agentMessage',
+      phase: 'commentary',
+      text: JSON.stringify({
+        decision: 'targeted',
+        targets: [{
+          conversationKey: '42',
+          messageId: null,
+          decision: 'send',
+          text: 'later progress',
+          big: false,
+        }],
+      }),
+    },
+  })
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-tg',
+    item: {
+      id: 'final-both-targets',
       type: 'agentMessage',
       phase: 'final_answer',
       text: JSON.stringify({
         decision: 'targeted',
-        targets: [
-          { conversationKey: '42', messageId: '11', decision: 'reply', text: 'second final', big: false },
-        ],
+        targets: [{
+          conversationKey: '42',
+          messageId: null,
+          decision: 'send',
+          text: 'final answer',
+          big: false,
+        }],
       }),
     },
   })
@@ -1015,58 +1096,8 @@ test('fails closed when final output omits one of several unforwarded commentary
   await setup.connector.idle()
 
   assert.equal(setup.relay.frames.some(frame => frame.type === 'job_progress'), false)
-  assert.deepEqual(setup.relay.frames.at(-1), {
-    version: 1,
-    type: 'job_failed',
-    batchId: 'batch:telegram:1:telegram:2',
-    turnId: 'turn-tg',
-    error: 'final Telegram decision omitted targeted responses from unforwarded commentary',
-  })
-})
-
-test('accepts final output that preserves every unforwarded commentary target', async t => {
-  const setup = fixture()
-  t.after(() => setup.connector.close())
-  await setup.connector.start()
-
-  setup.relay.emit('frame', batch())
-  await setup.connector.idle()
-  const targets = [
-    { conversationKey: '42', messageId: '10', decision: 'reply', text: 'first final', big: false },
-    { conversationKey: '42', messageId: '11', decision: 'reply', text: 'second final', big: false },
-  ]
-  setup.app.emit('notification:item/completed', {
-    threadId: 'thread-a',
-    turnId: 'turn-tg',
-    item: {
-      id: 'commentary-multi-target',
-      type: 'agentMessage',
-      phase: 'commentary',
-      text: JSON.stringify({ decision: 'targeted', targets }),
-    },
-  })
-  setup.app.emit('notification:item/completed', {
-    threadId: 'thread-a',
-    turnId: 'turn-tg',
-    item: {
-      id: 'final-both-targets',
-      type: 'agentMessage',
-      phase: 'final_answer',
-      text: JSON.stringify({ decision: 'targeted', targets }),
-    },
-  })
-  setup.app.emit('notification:turn/completed', {
-    threadId: 'thread-a',
-    turn: { id: 'turn-tg', status: 'completed' },
-  })
-  await setup.connector.idle()
-
-  assert.equal(setup.relay.frames.some(frame => frame.type === 'job_progress'), false)
   assert.equal(setup.relay.frames.at(-1).type, 'job_result')
-  assert.deepEqual(
-    setup.relay.frames.at(-1).result.responses.map(response => response.messageId),
-    [null],
-  )
+  assert.equal(setup.relay.frames.at(-1).result.responses[0].text, 'final answer')
 })
 
 test('private groups receive the private-audience policy but retain no execution permissions', async t => {

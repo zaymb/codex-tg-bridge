@@ -43,15 +43,6 @@ function finalText(turn, collectedItems) {
   return finals.at(-1)?.text ?? null
 }
 
-function missingCommentaryTargets(commentaryResponses = [], finalResponses = []) {
-  const finalTargets = new Set(finalResponses.map(response => (
-    `${response.conversationKey}\0${response.messageId}`
-  )))
-  return commentaryResponses.filter(response => (
-    !finalTargets.has(`${response.conversationKey}\0${response.messageId}`)
-  ))
-}
-
 export const TELEGRAM_REPLY_UNLOCK_MS = 30_000
 
 export function applyTelegramReplyWindow(responses, elapsedMs) {
@@ -468,12 +459,17 @@ export class LocalSessionConnector extends EventEmitter {
       || this.#currentJob.mixedSource
       || this.#currentJob.crossConversation
       || this.#currentJob.awaitingRecord
-      || this.#currentJob.commentaryForwarded
+      || this.#currentJob.commentarySeen
       || params.item?.type !== 'agentMessage'
       || params.item.phase !== 'commentary'
       || typeof params.item.text !== 'string'
       || !params.item.text.trim()
     ) return
+
+    // Commentary is best-effort progress, not part of the final delivery
+    // contract. Inspect at most the first commentary item and never make the
+    // final answer repeat or settle an ineligible progress target.
+    this.#currentJob.commentarySeen = true
 
     const parsed = params.item.text.trimStart().startsWith('{')
       ? parseTelegramStructuredOutput(params.item.text)
@@ -504,13 +500,7 @@ export class LocalSessionConnector extends EventEmitter {
       : null
     const progress = targetedProgress
     const progressText = progress?.text
-    if (!progressText) {
-      if (targetedResponses.length > 0) {
-        this.#currentJob.unforwardedCommentaryResponses.push(...targetedResponses)
-      }
-      return
-    }
-    this.#currentJob.commentaryForwarded = true
+    if (!progressText) return
     const progressId = params.item.id ?? `progress-${createHash('sha256')
       .update(`${params.turnId}\0${params.item.text}`)
       .digest('hex')
@@ -577,32 +567,21 @@ export class LocalSessionConnector extends EventEmitter {
               this.emit('legacyOutput', { turnId: turn.id, format: 'action_envelope' })
             }
             const output = parsedOutput
-            const missingTargets = missingCommentaryTargets(
-              this.#currentJob.unforwardedCommentaryResponses,
+            const responses = applyTelegramReplyWindow(
               output.responses,
+              this.#clock() - this.#currentJob.receivedAtMs,
             )
-            if (missingTargets.length > 0) {
-              this.#send(this.#resultFrame('job_failed', {
-                turnId: turn.id,
-                error: 'final Telegram decision omitted targeted responses from unforwarded commentary',
-              }))
-            } else {
-              const responses = applyTelegramReplyWindow(
-                output.responses,
-                this.#clock() - this.#currentJob.receivedAtMs,
-              )
-              this.#send(this.#resultFrame('job_result', {
-                turnId: turn.id,
-                result: output.skipped
-                  ? { action: 'skip', reason: output.reason }
-                  : {
-                      action: 'targeted',
-                      text: output.finalText,
-                      responses,
-                      reason: output.reason,
-                    },
-              }))
-            }
+            this.#send(this.#resultFrame('job_result', {
+              turnId: turn.id,
+              result: output.skipped
+                ? { action: 'skip', reason: output.reason }
+                : {
+                    action: 'targeted',
+                    text: output.finalText,
+                    responses,
+                    reason: output.reason,
+                  },
+            }))
           }
         }
       }
@@ -869,8 +848,7 @@ export class LocalSessionConnector extends EventEmitter {
       awaitingRecord: false,
       clientUserMessageId,
       mixedSource: false,
-      commentaryForwarded: false,
-      unforwardedCommentaryResponses: [],
+      commentarySeen: false,
       deliveryFailures: mayObserveDeliveryFailures
         ? this.#pendingDeliveryFailures.slice()
         : [],
