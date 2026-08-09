@@ -29,7 +29,9 @@ function telegramDecisionSchema({ requireTextResponse = false } = {}) {
             messageId: { type: ['string', 'null'], pattern: '^\\d+$' },
             decision: {
               type: 'string',
-              enum: requireTextResponse ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice'],
+              enum: requireTextResponse
+                ? ['send', 'reply', 'dice']
+                : ['send', 'reply', 'react', 'dice'],
             },
             text: { type: 'string', minLength: 1 },
             big: { type: 'boolean' },
@@ -50,7 +52,7 @@ export function telegramOutputSchema({ requireTextResponse = false } = {}) {
 export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
   'Return only the structured result required by outputSchema.',
   'Every Telegram destination must be explicit: select decision=targeted and include conversationKey on every target.',
-  'For the first 30 seconds after receiving a Telegram batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
+  'For the first 30 seconds after receiving a Telegram batch, use target decision=send with messageId=null for text, or decision=dice with messageId=null for an animated Telegram roll; the connector mechanically removes text reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact messageId when the response directly answers or depends on one specific message; otherwise use send.',
   'Use target decision=react only for the exact messageId in that conversation. Reactions must be exactly one of: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
   'Group participation: independently decide whether the conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
@@ -70,7 +72,7 @@ export const TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS = [
   'Group participation: independently decide whether each conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; omission or skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
   'Use decision=targeted for explicit destinations.',
   'Each target must contain conversationKey, messageId, decision (send, reply, react, or dice), text, and big (a boolean).',
-  'For the first 30 seconds after receiving the batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
+  'For the first 30 seconds after receiving the batch, use target decision=send with messageId=null for text, or decision=dice with messageId=null for an animated Telegram roll; the connector mechanically removes text reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact Telegram message_id when directly answering or depending on one specific message. Otherwise use send. Do not reply merely because the input came from Telegram or because conversationKey is explicit.',
   'Use the listed conversationKey on every reply, react, or dice target so identical message IDs cannot cross chats. Omitted messages receive nothing.',
   'Use a target with decision=dice and text set to exactly one of 🎲 🎯 🏀 ⚽ 🎳 🎰 to send Telegram animated dice.',
@@ -179,12 +181,14 @@ function normalizeTargets(items, legacy = false) {
   for (const item of items) {
     if (!hasOnlyKeys(item, required, optional)) return null
     const action = legacy && item.action === 'send' ? 'reply' : (legacy ? item.action : item.decision)
-    const standalone = !legacy && action === 'send'
+    const standaloneSend = !legacy && action === 'send'
+    const standaloneDice = !legacy && action === 'dice' && item.messageId === null
+    const standalone = standaloneSend || standaloneDice
     const validMessageId = standalone
       ? item.messageId === null
       : typeof item.messageId === 'string' && /^\d+$/u.test(item.messageId)
     const key = standalone
-      ? `${item.conversationKey ?? ''}\0send`
+      ? `${item.conversationKey ?? ''}\0${action}`
       : `${item.conversationKey ?? ''}\0${item.messageId}`
     if (
       !validMessageId
@@ -196,7 +200,7 @@ function normalizeTargets(items, legacy = false) {
     ) return null
     const duplicateIndex = seen.get(key)
     if (duplicateIndex !== undefined) {
-      if (!standalone) return null
+      if (!standaloneSend) return null
       const existing = responses[duplicateIndex]
       responses[duplicateIndex] = {
         ...existing,

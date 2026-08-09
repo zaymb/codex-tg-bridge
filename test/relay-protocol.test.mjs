@@ -988,6 +988,42 @@ test('records a targeted Telegram dice response with reply routing', async t => 
   })
 })
 
+test('records a standalone Telegram dice response without reply routing', async t => {
+  const setup = fixture()
+  t.after(() => setup.state.close())
+  enqueue(setup.state, '33', '42', 1_000, { messageId: '33' })
+  await hello(setup)
+  await setup.session.claimOnce()
+  const { batchId } = setup.frames.at(-1).batch
+  await setup.session.handleFrame({
+    version: 1,
+    type: 'job_accepted',
+    batchId,
+    threadId: 'thread-a',
+    turnId: 'turn-a',
+  })
+  await setup.session.handleFrame({
+    version: 1,
+    type: 'job_result',
+    batchId,
+    turnId: 'turn-a',
+    result: {
+      action: 'targeted',
+      text: '',
+      responses: [targetedResponse('42', null, '🎲', 'dice')],
+    },
+  })
+
+  const action = setup.state.getOutboundAction(`relay-batch:${batchId}:0000`)
+  assert.equal(action.actionType, 'send_dice')
+  assert.deepEqual(action.payload, {
+    chatId: '42',
+    threadId: null,
+    replyToMessageId: null,
+    emoji: '🎲',
+  })
+})
+
 test('routes identical message IDs independently across one mixed-source batch', async t => {
   const setup = fixture()
   t.after(() => setup.state.close())

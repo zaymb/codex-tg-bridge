@@ -474,7 +474,8 @@ export class Dispatcher {
         action = 'send'
         messageId = null
       }
-      if (action !== 'send') {
+      const standaloneDice = action === 'dice' && messageId === null
+      if (action !== 'send' && !standaloneDice) {
         const expectedMessageId = messageIdForReply(update)
         if (
           response.conversationKey !== update.conversationKey

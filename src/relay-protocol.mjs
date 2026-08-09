@@ -104,7 +104,9 @@ function outboundActions(stateStore, batchId, jobs, result, nowMs) {
         if (typeof response.conversationKey !== 'string' || !response.conversationKey) {
           invalidResult('job result targeted response requires conversationKey')
         }
-        if (requestedAction === 'send') {
+        const standalone = response.messageId === null
+          && ['send', 'dice'].includes(requestedAction)
+        if (standalone) {
           if (
             typeof response.conversationKey !== 'string'
             || !response.conversationKey
@@ -112,7 +114,7 @@ function outboundActions(stateStore, batchId, jobs, result, nowMs) {
           ) {
             invalidResult('job result standalone target requires conversationKey and messageId=null')
           }
-          const targetKey = `${response.conversationKey}\0send`
+          const targetKey = `${response.conversationKey}\0${requestedAction}`
           if (seen.has(targetKey)) invalidResult('job result contains a duplicate standalone target')
           seen.add(targetKey)
           if (typeof response.text !== 'string' || !response.text.trim()) {

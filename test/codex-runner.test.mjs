@@ -82,7 +82,7 @@ test('a required family participation turn cannot select skip or a reaction-only
   const schema = telegramOutputSchema({ requireTextResponse: true })
   assert.deepEqual(schema.properties.decision.enum, ['targeted'])
   assert.equal(schema.properties.targets.minItems, 1)
-  assert.deepEqual(schema.properties.targets.items.properties.decision.enum, ['send', 'reply'])
+  assert.deepEqual(schema.properties.targets.items.properties.decision.enum, ['send', 'reply', 'dice'])
   assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.decision.enum, ['skip', 'targeted'])
 })
 
@@ -190,6 +190,23 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
     }],
     reason: 'model_selected_targeted',
   })
+
+  assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
+    decision: 'targeted',
+    targets: [{
+      conversationKey: '-10020',
+      messageId: null,
+      decision: 'dice',
+      text: '🎲',
+      big: false,
+    }],
+  })).responses, [{
+    conversationKey: '-10020',
+    messageId: null,
+    action: 'dice',
+    text: '🎲',
+    isBig: false,
+  }])
 
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',

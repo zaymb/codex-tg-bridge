@@ -1320,7 +1320,7 @@ test('multi-message family discussion requires this agent to participate indepen
   assert.deepEqual(started.params.outputSchema.properties.decision.enum, ['targeted'])
   assert.deepEqual(
     started.params.outputSchema.properties.targets.items.properties.decision.enum,
-    ['send', 'reply'],
+    ['send', 'reply', 'dice'],
   )
   const requirement = JSON.parse(
     started.params.additionalContext.telegram_participation_requirement.value,

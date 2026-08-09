@@ -266,6 +266,32 @@ test('normalizes a targeted reply into an unquoted send in the direct dispatcher
   )
 })
 
+test('sends a standalone targeted dice roll in the direct dispatcher', async t => {
+  const setup = fixture()
+  t.after(() => setup.state.close())
+  setup.runner.result = {
+    ...setup.runner.result,
+    action: 'targeted',
+    finalText: '',
+    responses: [{
+      conversationKey: '42',
+      messageId: null,
+      action: 'dice',
+      text: '🎲',
+      isBig: false,
+    }],
+  }
+
+  const result = await setup.dispatcher.processClaimedUpdate(
+    storeAndClaim(setup.state, rawMessage(51)),
+  )
+
+  assert.equal(result.status, 'completed')
+  const diceCalls = setup.telegram.calls.filter(call => call.method === 'sendDice')
+  assert.equal(diceCalls.length, 1)
+  assert.equal(diceCalls[0].payload.replyToMessageId, null)
+})
+
 test('sends a structured reaction without a text reply', async t => {
   const setup = fixture()
   t.after(() => setup.state.close())
