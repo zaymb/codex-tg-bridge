@@ -174,7 +174,7 @@ function normalizeTargets(items, legacy = false) {
     ? ['conversationKey', 'messageId', 'action', 'text']
     : ['conversationKey', 'messageId', 'decision', 'text', 'big']
   const optional = legacy ? ['isBig'] : []
-  const seen = new Set()
+  const seen = new Map()
   const responses = []
   for (const item of items) {
     if (!hasOnlyKeys(item, required, optional)) return null
@@ -189,12 +189,23 @@ function normalizeTargets(items, legacy = false) {
     if (
       !validMessageId
       || typeof item.conversationKey !== 'string' || !item.conversationKey
-      || seen.has(key) || !['send', 'reply', 'react', 'dice'].includes(action)
+      || !['send', 'reply', 'react', 'dice'].includes(action)
       || typeof item.text !== 'string' || !item.text.trim()
       || (!legacy && typeof item.big !== 'boolean')
       || (action === 'dice' && !TELEGRAM_DICE.has(item.text))
     ) return null
-    seen.add(key)
+    const duplicateIndex = seen.get(key)
+    if (duplicateIndex !== undefined) {
+      if (!standalone) return null
+      const existing = responses[duplicateIndex]
+      responses[duplicateIndex] = {
+        ...existing,
+        text: `${existing.text}\n\n${item.text}`,
+        isBig: existing.isBig === true || item.big === true,
+      }
+      continue
+    }
+    seen.set(key, responses.length)
     responses.push({
       conversationKey: item.conversationKey,
       messageId: item.messageId, action, text: item.text,

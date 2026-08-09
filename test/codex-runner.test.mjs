@@ -226,6 +226,78 @@ test('maps fixed Telegram decisions to bridge-owned action envelopes', () => {
   })
 })
 
+test('coalesces repeated standalone sends to one conversation in model order', () => {
+  assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      {
+        conversationKey: '42',
+        messageId: null,
+        decision: 'send',
+        text: 'part one',
+        big: false,
+      },
+      {
+        conversationKey: '-10020',
+        messageId: null,
+        decision: 'send',
+        text: 'other conversation',
+        big: false,
+      },
+      {
+        conversationKey: '42',
+        messageId: null,
+        decision: 'send',
+        text: 'part two',
+        big: true,
+      },
+    ],
+  })), {
+    action: 'targeted',
+    skipped: false,
+    finalText: '',
+    responses: [
+      {
+        conversationKey: '42',
+        messageId: null,
+        action: 'send',
+        text: 'part one\n\npart two',
+        isBig: true,
+      },
+      {
+        conversationKey: '-10020',
+        messageId: null,
+        action: 'send',
+        text: 'other conversation',
+        isBig: false,
+      },
+    ],
+    reason: 'model_selected_targeted',
+  })
+})
+
+test('still rejects duplicate message-bound targets', () => {
+  assert.equal(parseTelegramStructuredOutput(JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      {
+        conversationKey: '42',
+        messageId: '10',
+        decision: 'react',
+        text: '👍',
+        big: false,
+      },
+      {
+        conversationKey: '42',
+        messageId: '10',
+        decision: 'react',
+        text: '🔥',
+        big: false,
+      },
+    ],
+  })).invalid, true)
+})
+
 test('marks malformed fixed Telegram decisions invalid instead of silently skipping', () => {
   assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
     decision: 'targeted',
