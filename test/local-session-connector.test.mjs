@@ -63,6 +63,7 @@ function fixture({
   interruptFanout = null,
   taskContextResolver = null,
   clock = Date.now,
+  allowLocalOutbound = false,
 } = {}) {
   const app = new FakeAppServer()
   const relay = new FakeRelay()
@@ -86,6 +87,7 @@ function fixture({
     interruptFanout,
     taskContextResolver,
     clock,
+    allowLocalOutbound,
   })
   return { app, relay, connector }
 }
@@ -1692,6 +1694,133 @@ test('reports busy state for local TUI turns and becomes available after complet
   assert.equal(setup.relay.frames.at(-1).acceptingJobs, true)
   assert.equal(runtimeStatuses.at(-1).state, 'here')
   assert.match(runtimeStatuses.at(-1).basis, /turn completed/iu)
+})
+
+test('forwards an exact local targeted send only when local outbound is enabled', async t => {
+  const setup = fixture({ allowLocalOutbound: true })
+  t.after(() => setup.connector.close())
+  const recorded = []
+  setup.connector.on('localOutboundRecorded', output => recorded.push(output))
+  await setup.connector.start()
+
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-local',
+    item: { id: 'local-input', type: 'userMessage', clientId: 'tui:local-message', content: [] },
+  })
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-local',
+    item: {
+      id: 'local-final',
+      type: 'agentMessage',
+      phase: 'final_answer',
+      text: JSON.stringify(targeted('-100123:5029', null, 'send', 'explicit local send')),
+    },
+  })
+  setup.app.emit('notification:turn/completed', {
+    threadId: 'thread-a',
+    turn: { id: 'turn-local', status: 'completed' },
+  })
+  await setup.connector.idle()
+
+  assert.deepEqual(setup.relay.frames.find(frame => frame.type === 'local_outbound'), {
+    version: 1,
+    type: 'local_outbound',
+    turnId: 'turn-local',
+    result: {
+      action: 'targeted',
+      text: '',
+      responses: [{
+        conversationKey: '-100123:5029',
+        messageId: null,
+        action: 'send',
+        text: 'explicit local send',
+        isBig: false,
+      }],
+      reason: 'model_selected_targeted',
+    },
+  })
+
+  setup.relay.emit('frame', {
+    version: 1,
+    type: 'local_outbound_recorded',
+    turnId: 'turn-local',
+    batchId: 'local-turn:abc123',
+    actionIds: ['relay-batch:local-turn:abc123:0000'],
+  })
+  await setup.connector.idle()
+  assert.deepEqual(recorded, [{
+    turnId: 'turn-local',
+    batchId: 'local-turn:abc123',
+    actionIds: ['relay-batch:local-turn:abc123:0000'],
+  }])
+})
+
+test('does not forward local output unless it is enabled and explicitly targeted', async t => {
+  const setups = [
+    fixture(),
+    fixture({ allowLocalOutbound: true }),
+  ]
+  t.after(async () => Promise.all(setups.map(setup => setup.connector.close())))
+  for (const [index, setup] of setups.entries()) {
+    await setup.connector.start()
+    setup.app.emit('notification:item/completed', {
+      threadId: 'thread-a',
+      turnId: `turn-local-${index}`,
+      item: { type: 'userMessage', clientId: 'tui:local-message', content: [] },
+    })
+    setup.app.emit('notification:item/completed', {
+      threadId: 'thread-a',
+      turnId: `turn-local-${index}`,
+      item: {
+        type: 'agentMessage',
+        phase: 'final_answer',
+        text: index === 0
+          ? JSON.stringify(targeted('-100123:5029', null, 'send', 'disabled'))
+          : 'ordinary terminal prose',
+      },
+    })
+    setup.app.emit('notification:turn/completed', {
+      threadId: 'thread-a',
+      turn: { id: `turn-local-${index}`, status: 'completed' },
+    })
+    await setup.connector.idle()
+    assert.equal(setup.relay.frames.some(frame => frame.type === 'local_outbound'), false)
+  }
+})
+
+test('does not re-harvest Telegram or synthetic wake turns as local outbound', async t => {
+  const setup = fixture({ allowLocalOutbound: true })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+
+  for (const [turnId, clientId] of [
+    ['turn-orphan-tg', 'batch:telegram:1:telegram:2'],
+    ['turn-wake', 'wake:synthetic:1'],
+  ]) {
+    setup.app.emit('notification:item/completed', {
+      threadId: 'thread-a',
+      turnId,
+      item: { type: 'userMessage', clientId, content: [] },
+    })
+    setup.app.emit('notification:item/completed', {
+      threadId: 'thread-a',
+      turnId,
+      item: {
+        type: 'agentMessage',
+        phase: 'final_answer',
+        text: JSON.stringify(targeted('-100123:5029', null, 'send', 'must not duplicate')),
+      },
+    })
+    setup.app.emit('notification:turn/completed', {
+      threadId: 'thread-a',
+      turn: { id: turnId, status: 'completed' },
+    })
+    await setup.connector.idle()
+  }
+
+  assert.equal(setup.relay.frames.some(frame => frame.type === 'local_outbound'), false)
 })
 
 test('never sends a mixed Telegram and terminal turn back to Telegram', async t => {

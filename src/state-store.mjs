@@ -1828,6 +1828,48 @@ export class StateStore {
     }
   }
 
+  recordRelayLocalOutbound({
+    sessionLabel,
+    codexSessionId,
+    sourceId,
+    batchId,
+    outboundActions,
+    nowMs = Date.now(),
+  }) {
+    if (
+      !sessionLabel
+      || !codexSessionId
+      || !sourceId
+      || !batchId
+      || !Array.isArray(outboundActions)
+      || outboundActions.length === 0
+      || new Set(outboundActions.map(action => action.actionId)).size !== outboundActions.length
+    ) throw new Error('local relay outbound identity fields are required')
+    const transaction = this.#db.transaction(() => {
+      const activeSession = this.#db.prepare(`
+        SELECT 1 FROM relay_sessions
+        WHERE session_label = ? AND codex_session_id = ? AND status = 'online'
+      `).get(String(sessionLabel), String(codexSessionId))
+      if (!activeSession) throw new Error('local relay outbound session is not active')
+      for (const action of outboundActions) this.createOutboundAction({ ...action, nowMs })
+      this.createRelayDeliveryReceipt({
+        receiptId: `relay-delivery:${batchId}`,
+        sessionLabel,
+        codexSessionId,
+        batchId,
+        jobIds: [sourceId],
+        actionIds: outboundActions.map(action => action.actionId),
+        nowMs,
+      })
+      return true
+    })
+    try {
+      return transaction()
+    } catch {
+      return false
+    }
+  }
+
   failRelayJob({ jobId, error, connectorId = null, turnId = null, nowMs = Date.now() }) {
     const leased = connectorId === null ? 0 : this.#db.prepare(`
       UPDATE relay_jobs

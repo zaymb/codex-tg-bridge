@@ -303,7 +303,54 @@ export class RelayProtocolSession {
     if (frame.type === 'approval_cancel') return this.#handleApprovalCancel(frame)
     if (frame.type === 'interrupt_recorded') return this.#handleInterruptRecorded(frame)
     if (frame.type === 'delivery_recorded') return this.#handleDeliveryRecorded(frame)
+    if (frame.type === 'local_outbound') return this.#handleLocalOutbound(frame)
     throw new Error(`unsupported relay frame type: ${frame.type}`)
+  }
+
+  async #handleLocalOutbound(frame) {
+    const turnId = requireText(frame.turnId, 'turnId')
+    if (turnId.length > 256) throw new Error('local outbound turnId is too long')
+    const result = frame.result ?? {}
+    if (
+      result.action !== 'targeted'
+      || result.text !== ''
+      || !Array.isArray(result.responses)
+      || result.responses.length === 0
+      || result.responses.length > 32
+      || result.responses.some(response => (
+        response?.action !== 'send'
+        || response.messageId !== null
+      ))
+    ) {
+      throw new Error('local outbound only supports standalone send targets')
+    }
+    const sourceHash = createHash('sha256')
+      .update(`${this.#codexSessionId}\0${turnId}`)
+      .digest('hex')
+      .slice(0, 32)
+    const batchId = `local-turn:${sourceHash}`
+    const actions = outboundActions(
+      this.#state,
+      batchId,
+      [],
+      result,
+      this.#clock(),
+    )
+    if (actions.length === 0) throw new Error('local outbound requires at least one action')
+    if (!this.#state.recordRelayLocalOutbound({
+      sessionLabel: this.#sessionLabel,
+      codexSessionId: this.#codexSessionId,
+      sourceId: `local-turn:${turnId}`,
+      batchId,
+      outboundActions: actions,
+      nowMs: this.#clock(),
+    })) throw new Error('local outbound could not be recorded atomically')
+    await this.#write({
+      type: 'local_outbound_recorded',
+      turnId,
+      batchId,
+      actionIds: actions.map(action => action.actionId),
+    })
   }
 
   async #handleHello(frame) {

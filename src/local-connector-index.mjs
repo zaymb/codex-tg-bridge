@@ -21,7 +21,6 @@ const bridgeRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 export async function loadConnectorEnv(env = process.env) {
   const taskqValues = [env.TASKQ_CLI_PATH, env.TASKQ_DB_PATH, env.TASKQ_AGENT_ID]
   const fanoutValues = [env.BRIDGE_INTERRUPT_FANOUT_COMMAND, env.BRIDGE_STOP_FLAG_PATH]
-  if (taskqValues.some(Boolean) && fanoutValues.some(Boolean)) return env
 
   const configPath = env.BRIDGE_LOCAL_CONFIG
     ? resolve(env.BRIDGE_LOCAL_CONFIG)
@@ -42,6 +41,12 @@ export async function loadConnectorEnv(env = process.env) {
   if (!fanoutValues.some(Boolean) && local.interruptFanout) {
     loaded.BRIDGE_INTERRUPT_FANOUT_COMMAND = local.interruptFanout.command
     loaded.BRIDGE_STOP_FLAG_PATH = local.interruptFanout.stopFlagPath
+  }
+  if (env.BRIDGE_ALLOW_LOCAL_OUTBOUND === undefined && local.allowLocalOutbound !== undefined) {
+    if (typeof local.allowLocalOutbound !== 'boolean') {
+      throw new Error('allowLocalOutbound must be a boolean')
+    }
+    loaded.BRIDGE_ALLOW_LOCAL_OUTBOUND = String(local.allowLocalOutbound)
   }
   return loaded
 }
@@ -138,6 +143,7 @@ export async function main(env = process.env) {
     executionAdmission,
     interruptFanout,
     taskContextResolver,
+    allowLocalOutbound: config.allowLocalOutbound,
   })
   const controller = new AbortController()
   const shutdown = () => controller.abort()
@@ -188,6 +194,13 @@ export async function main(env = process.env) {
       console.log(JSON.stringify({
         level: 'warn',
         event: 'local_connector_legacy_output',
+        ...output,
+      }))
+    })
+    connector.on('localOutboundRecorded', output => {
+      console.log(JSON.stringify({
+        level: 'info',
+        event: 'local_connector_outbound_recorded',
         ...output,
       }))
     })

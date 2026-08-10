@@ -1355,6 +1355,87 @@ test('renews and releases the session lease and rejects protocol mismatches', as
   assert.equal(setup.state.getRelaySession('tg-engage', 5_000).status, 'offline')
 })
 
+test('records an explicit local send to an approved conversation and returns delivery receipts', async t => {
+  const setup = fixture()
+  t.after(() => setup.state.close())
+  setup.state.upsertApprovedChat({
+    conversationKey: '-100123:5029',
+    telegramChatId: '-100123',
+    kind: 'forum_topic',
+    nowMs: 1_000,
+  })
+  await hello(setup, false)
+
+  const frame = {
+    version: 1,
+    type: 'local_outbound',
+    turnId: 'turn-local',
+    result: targetedResult([
+      targetedResponse('-100123:5029', null, 'explicit local send', 'send'),
+    ]),
+  }
+  await setup.session.handleFrame(frame)
+  await setup.session.handleFrame(frame)
+
+  const recorded = setup.frames.filter(item => item.type === 'local_outbound_recorded')
+  assert.equal(recorded.length, 2)
+  assert.equal(recorded[0].batchId, recorded[1].batchId)
+  assert.deepEqual(recorded[0].actionIds, recorded[1].actionIds)
+  const [actionId] = recorded[0].actionIds
+  const action = setup.state.getOutboundAction(actionId)
+  assert.equal(action.conversationKey, '-100123:5029')
+  assert.equal(action.actionType, 'send_text')
+  assert.equal(action.payload.chatId, '-100123')
+  assert.equal(action.payload.threadId, '5029')
+  assert.equal(action.payload.text, 'explicit local send')
+
+  assert.equal(setup.state.markOutboundSending(actionId, 1_000), true)
+  assert.equal(setup.state.markOutboundSent(actionId, {
+    telegramChatId: '-100123',
+    telegramMessageId: '20599',
+  }, 1_001), true)
+  assert.equal(await setup.session.claimOnce(), true)
+  assert.deepEqual(setup.frames.at(-1), {
+    version: 1,
+    type: 'delivery_receipt',
+    receiptId: `relay-delivery:${recorded[0].batchId}`,
+    batchId: recorded[0].batchId,
+    jobIds: ['local-turn:turn-local'],
+    status: 'sent',
+    actions: [{
+      actionId,
+      conversationKey: '-100123:5029',
+      status: 'sent',
+      telegramMessageId: '20599',
+    }],
+  })
+})
+
+test('rejects local outbound replies and unapproved conversations', async t => {
+  const setup = fixture()
+  t.after(() => setup.state.close())
+  setup.state.upsertApprovedChat({
+    conversationKey: '42',
+    telegramChatId: '42',
+    kind: 'private',
+    nowMs: 1_000,
+  })
+  await hello(setup, false)
+
+  await assert.rejects(setup.session.handleFrame({
+    version: 1,
+    type: 'local_outbound',
+    turnId: 'turn-reply',
+    result: targetedResult([targetedResponse('42', '10', 'no reply authority')]),
+  }), /only supports standalone send/u)
+  await assert.rejects(setup.session.handleFrame({
+    version: 1,
+    type: 'local_outbound',
+    turnId: 'turn-unapproved',
+    result: targetedResult([targetedResponse('-100999', null, 'not approved', 'send')]),
+  }), /not an approved conversation/u)
+})
+
 test('claims only while idle and defers the whole batch after a start race', async t => {
   const setup = fixture()
   t.after(() => setup.state.close())

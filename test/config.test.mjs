@@ -226,7 +226,13 @@ test('loads explicit no-prompt permissions for the local Telegram connector', ()
   assert.equal(config.coalesceQuietMs, 2_500)
   assert.equal(config.coalesceMaxMs, 8_000)
   assert.equal(config.relayCloseGraceMs, 2_000)
+  assert.equal(config.allowLocalOutbound, false)
   assert.deepEqual(config.sandboxPolicy, { type: 'dangerFullAccess' })
+  env.BRIDGE_ALLOW_LOCAL_OUTBOUND = 'true'
+  assert.equal(loadLocalConnectorConfig(env).allowLocalOutbound, true)
+  env.BRIDGE_ALLOW_LOCAL_OUTBOUND = 'invalid'
+  assert.throws(() => loadLocalConnectorConfig(env), /true or false/u)
+  env.BRIDGE_ALLOW_LOCAL_OUTBOUND = 'false'
   env.CODEX_APPROVAL_POLICY = 'sometimes'
   assert.throws(() => loadLocalConnectorConfig(env), /CODEX_APPROVAL_POLICY/)
   env.CODEX_APPROVAL_POLICY = 'never'

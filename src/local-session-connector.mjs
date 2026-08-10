@@ -43,6 +43,20 @@ function finalText(turn, collectedItems) {
   return finals.at(-1)?.text ?? null
 }
 
+function hasLocalUserInput(turn, collectedItems) {
+  const items = [
+    ...collectedItems,
+    ...(Array.isArray(turn?.items) ? turn.items : []),
+  ]
+  return items.some(item => (
+    item?.type === 'userMessage'
+    && typeof item.clientId === 'string'
+    && item.clientId
+    && !item.clientId.startsWith('batch:telegram:')
+    && !item.clientId.startsWith('wake:')
+  ))
+}
+
 export const TELEGRAM_REPLY_UNLOCK_MS = 30_000
 
 export function applyTelegramReplyWindow(responses, elapsedMs) {
@@ -227,6 +241,7 @@ export class LocalSessionConnector extends EventEmitter {
   #executionAdmission
   #interruptFanout
   #taskContextResolver
+  #allowLocalOutbound
   #pendingRelayFrames = 0
   #pendingDeliveryFailures = []
   #pendingOutputCorrections = []
@@ -253,6 +268,7 @@ export class LocalSessionConnector extends EventEmitter {
     executionAdmission = null,
     interruptFanout = null,
     taskContextResolver = null,
+    allowLocalOutbound = false,
   }) {
     super()
     this.#app = appServerClient
@@ -275,6 +291,7 @@ export class LocalSessionConnector extends EventEmitter {
     this.#executionAdmission = executionAdmission
     this.#interruptFanout = interruptFanout
     this.#taskContextResolver = taskContextResolver
+    this.#allowLocalOutbound = allowLocalOutbound === true
     if (attachmentStore) {
       this.#attachmentStore = attachmentStore
       this.#attachmentReceiver = new RelayAttachmentReceiver({ attachmentStore })
@@ -588,6 +605,37 @@ export class LocalSessionConnector extends EventEmitter {
       this.#currentJob.awaitingRecord = true
       return
     }
+    if (
+      this.#allowLocalOutbound
+      && turn.status === 'completed'
+      && hasLocalUserInput(turn, items)
+    ) {
+      const text = finalText(turn, items)
+      const parsed = typeof text === 'string' && text.trimStart().startsWith('{')
+        ? parseTelegramStructuredOutput(text)
+        : { invalid: true }
+      if (
+        !parsed.invalid
+        && !parsed.skipped
+        && !parsed.legacy
+        && parsed.responses.length > 0
+        && parsed.responses.every(response => (
+          response.action === 'send'
+          && response.messageId === null
+        ))
+      ) {
+        this.#send({
+          type: 'local_outbound',
+          turnId: turn.id,
+          result: {
+            action: 'targeted',
+            text: '',
+            responses: parsed.responses,
+            reason: parsed.reason,
+          },
+        })
+      }
+    }
     this.#send({ type: 'heartbeat', acceptingJobs: this.#acceptingJobs() })
   }
 
@@ -696,6 +744,23 @@ export class LocalSessionConnector extends EventEmitter {
       this.#rememberDeliveryFailure(receipt)
       this.emit('deliveryReceipt', receipt)
       this.#send({ type: 'delivery_recorded', receiptId: frame.receiptId })
+      return
+    }
+    if (frame.type === 'local_outbound_recorded') {
+      if (
+        typeof frame.turnId !== 'string'
+        || !frame.turnId
+        || typeof frame.batchId !== 'string'
+        || !frame.batchId
+        || !Array.isArray(frame.actionIds)
+        || frame.actionIds.length === 0
+        || frame.actionIds.some(actionId => typeof actionId !== 'string' || !actionId)
+      ) throw new Error('relay local outbound acknowledgement is invalid')
+      this.emit('localOutboundRecorded', {
+        turnId: frame.turnId,
+        batchId: frame.batchId,
+        actionIds: frame.actionIds,
+      })
       return
     }
     if (frame.type === 'error') throw new Error(`VPS relay error: ${frame.message}`)
