@@ -60,10 +60,12 @@ function targetedSend(conversationKey, text) {
   }
 }
 
-test('Telegram decision prompts preserve independent group interest without forced acknowledgements', () => {
+test('Telegram decision prompts require independent group judgment without a subjective nothing-to-add escape', () => {
   for (const instructions of [TELEGRAM_OUTPUT_INSTRUCTIONS, TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS]) {
     assert.match(instructions, /independently decide whether.*interests you/iu)
     assert.match(instructions, /already replying.*not reasons to lower participation/iu)
+    assert.match(instructions, /(?:Omission or )?skip is reserved for a mechanical duplicate or status echo, or when asked not to respond/iu)
+    assert.doesNotMatch(instructions, /genuinely have nothing to add/iu)
     assert.match(instructions, /not a per-message acknowledgement requirement/iu)
     assert.match(instructions, /Deduplicate task execution, not conversational judgment/iu)
     assert.match(instructions, /exactly one of(?: these Telegram-supported reactions)?: ❤ 👍/u)

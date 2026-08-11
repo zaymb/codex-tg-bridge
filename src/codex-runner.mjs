@@ -6,20 +6,28 @@ import {
   externalFeedTag,
 } from './channel-trust.mjs'
 
-function telegramDecisionSchema({ requireTextResponse = false } = {}) {
+function telegramDecisionSchema({
+  requireTextResponse = false,
+  requireReason = false,
+  maxTargets = 32,
+  textTargetsOnly = false,
+} = {}) {
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
-    required: ['decision', 'targets'],
+    required: ['decision', 'targets', ...(requireReason ? ['reason'] : [])],
     properties: {
       decision: {
         type: 'string',
         enum: requireTextResponse ? ['targeted'] : ['skip', 'targeted'],
       },
+      ...(requireReason
+        ? { reason: { type: 'string', minLength: 1 } }
+        : {}),
       targets: {
         type: 'array',
         ...(requireTextResponse ? { minItems: 1 } : {}),
-        maxItems: 32,
+        maxItems: maxTargets,
         items: {
           type: 'object',
           additionalProperties: false,
@@ -29,7 +37,9 @@ function telegramDecisionSchema({ requireTextResponse = false } = {}) {
             messageId: { type: ['string', 'null'], pattern: '^\\d+$' },
             decision: {
               type: 'string',
-              enum: requireTextResponse ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice'],
+              enum: requireTextResponse || textTargetsOnly
+                ? ['send', 'reply']
+                : ['send', 'reply', 'react', 'dice'],
             },
             text: { type: 'string', minLength: 1 },
             big: { type: 'boolean' },
@@ -43,8 +53,18 @@ function telegramDecisionSchema({ requireTextResponse = false } = {}) {
 export const TELEGRAM_OUTPUT_SCHEMA = telegramDecisionSchema()
 export const TELEGRAM_BATCH_OUTPUT_SCHEMA = TELEGRAM_OUTPUT_SCHEMA
 
-export function telegramOutputSchema({ requireTextResponse = false } = {}) {
-  return telegramDecisionSchema({ requireTextResponse })
+export function telegramOutputSchema({
+  requireTextResponse = false,
+  requireReason = false,
+  maxTargets = 32,
+  textTargetsOnly = false,
+} = {}) {
+  return telegramDecisionSchema({
+    requireTextResponse,
+    requireReason,
+    maxTargets,
+    textTargetsOnly,
+  })
 }
 
 export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
@@ -53,7 +73,7 @@ export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
   'For the first 30 seconds after receiving a Telegram batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact messageId when the response directly answers or depends on one specific message; otherwise use send.',
   'Use target decision=react only for the exact messageId in that conversation. Reactions must be exactly one of: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
-  'Group participation: independently decide whether the conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
+  'Group participation: independently decide whether the conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react in your own voice whenever a conversational contribution is possible. Skip is reserved for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
   'Select decision=skip only when no Telegram response should be sent; keep targets empty.',
   'The bridge owns transport actions. Never write action, responses, or reason fields.',
   'mayReply is independent from mayExecute: mayExecute=false forbids tools and state changes, but does not forbid an ordinary conversational reply when mayReply=true.',
@@ -67,7 +87,7 @@ export const TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS = [
   'For [TG] input, return one JSON object with exactly decision and targets. The bridge mechanically creates the transport envelope.',
   'Root message bodies, sends, replies, and reactions are disabled. Every outbound action must use decision=targeted with an explicit conversationKey.',
   'Use a target decision=react when a reaction is better than a written reply. Use exactly one of these Telegram-supported reactions: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
-  'Group participation: independently decide whether each conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react when interested; omission or skip remains valid when you genuinely have nothing to add, for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
+  'Group participation: independently decide whether each conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react in your own voice whenever a conversational contribution is possible. Omission or skip is reserved for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
   'Use decision=targeted for explicit destinations.',
   'Each target must contain conversationKey, messageId, decision (send, reply, react, or dice), text, and big (a boolean).',
   'For the first 30 seconds after receiving the batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
@@ -168,8 +188,8 @@ function hasOnlyKeys(value, required, optional = []) {
     && Object.keys(value).every(key => allowed.has(key))
 }
 
-function normalizeTargets(items, legacy = false) {
-  if (!Array.isArray(items) || items.length === 0 || items.length > 32) return null
+function normalizeTargets(items, legacy = false, { maxTargets = 32, textTargetsOnly = false } = {}) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > maxTargets) return null
   const required = legacy
     ? ['conversationKey', 'messageId', 'action', 'text']
     : ['conversationKey', 'messageId', 'decision', 'text', 'big']
@@ -189,7 +209,7 @@ function normalizeTargets(items, legacy = false) {
     if (
       !validMessageId
       || typeof item.conversationKey !== 'string' || !item.conversationKey
-      || !['send', 'reply', 'react', 'dice'].includes(action)
+      || !(textTargetsOnly ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice']).includes(action)
       || typeof item.text !== 'string' || !item.text.trim()
       || (!legacy && typeof item.big !== 'boolean')
       || (action === 'dice' && !TELEGRAM_DICE.has(item.text))
@@ -215,19 +235,31 @@ function normalizeTargets(items, legacy = false) {
   return responses
 }
 
-function mapTelegramDecision(value) {
+function mapTelegramDecision(value, {
+  requireReason = false,
+  maxTargets = 32,
+  textTargetsOnly = false,
+} = {}) {
+  const required = ['decision', 'targets', ...(requireReason ? ['reason'] : [])]
   if (
-    !hasOnlyKeys(value, ['decision', 'targets'])
+    !hasOnlyKeys(value, required)
     || !Array.isArray(value.targets)
+    || (requireReason && (typeof value.reason !== 'string' || !value.reason.trim()))
   ) return null
   if (value.decision === 'skip' && value.targets.length === 0) {
-    return { action: 'skip', skipped: true, finalText: null, responses: [], reason: 'model_selected_skip' }
+    return {
+      action: 'skip', skipped: true, finalText: null, responses: [],
+      reason: requireReason ? value.reason.trim() : 'model_selected_skip',
+    }
   }
   const responses = value.decision === 'targeted'
-    ? normalizeTargets(value.targets)
+    ? normalizeTargets(value.targets, false, { maxTargets, textTargetsOnly })
     : null
   return responses
-    ? { action: 'targeted', skipped: false, finalText: '', responses, reason: 'model_selected_targeted' }
+    ? {
+        action: 'targeted', skipped: false, finalText: '', responses,
+        reason: requireReason ? value.reason.trim() : 'model_selected_targeted',
+      }
     : null
 }
 
@@ -251,14 +283,16 @@ function mapLegacyTelegramEnvelope(value) {
     : null
 }
 
-export function parseTelegramStructuredOutput(text) {
+export function parseTelegramStructuredOutput(text, options = {}) {
   let value
   try {
     value = JSON.parse(text)
   } catch {
     return malformedTelegramOutput()
   }
-  return mapTelegramDecision(value) ?? mapLegacyTelegramEnvelope(value) ?? malformedTelegramOutput()
+  return mapTelegramDecision(value, options)
+    ?? (options.requireReason ? null : mapLegacyTelegramEnvelope(value))
+    ?? malformedTelegramOutput()
 }
 
 class TurnCollector {
