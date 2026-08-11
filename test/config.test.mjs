@@ -226,6 +226,7 @@ test('loads explicit no-prompt permissions for the local Telegram connector', ()
   assert.equal(config.coalesceQuietMs, 2_500)
   assert.equal(config.coalesceMaxMs, 8_000)
   assert.equal(config.relayCloseGraceMs, 2_000)
+  assert.equal(config.effort, 'high')
   assert.equal(config.allowLocalOutbound, false)
   assert.deepEqual(config.sandboxPolicy, { type: 'dangerFullAccess' })
   env.BRIDGE_ALLOW_LOCAL_OUTBOUND = 'true'
@@ -242,6 +243,10 @@ test('loads explicit no-prompt permissions for the local Telegram connector', ()
   env.BRIDGE_RELAY_CLOSE_GRACE_MS = '30001'
   assert.throws(() => loadLocalConnectorConfig(env), /BRIDGE_RELAY_CLOSE_GRACE_MS/)
   env.BRIDGE_RELAY_CLOSE_GRACE_MS = '2000'
+  env.CODEX_EFFORT = 'xhigh'
+  assert.equal(loadLocalConnectorConfig(env).effort, 'xhigh')
+  env.CODEX_EFFORT = 'turbo'
+  assert.throws(() => loadLocalConnectorConfig(env), /CODEX_EFFORT/u)
 })
 
 test('loads shared task admission only when the complete configuration is present', () => {

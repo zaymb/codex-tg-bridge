@@ -333,6 +333,12 @@ export function loadLocalConnectorConfig(env = process.env) {
       'BRIDGE_LOCAL_ATTACHMENT_ROOT',
     ),
     contractPath: requireAbsolutePath(env.CODEX_CONTRACT_PATH, 'CODEX_CONTRACT_PATH'),
+    effort: parseChoice(
+      env.CODEX_EFFORT,
+      'CODEX_EFFORT',
+      ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      'high',
+    ),
     relayMode,
     frameMaxBytes: parseInteger(env, 'BRIDGE_RELAY_FRAME_MAX_BYTES', 262_144, 1_024, 1_048_576),
     heartbeatIntervalMs: parseInteger(env, 'BRIDGE_RELAY_HEARTBEAT_INTERVAL_MS', 5_000, 1_000, 30_000),

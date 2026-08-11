@@ -208,6 +208,7 @@ export async function main(
         BRIDGE_RELAY_CLOSE_GRACE_MS: String(local.relayCloseGraceMs ?? 2_000),
         CODEX_APPROVAL_POLICY: local.approvalPolicy ?? 'on-request',
         CODEX_SANDBOX_MODE: local.sandboxMode ?? 'workspace-write',
+        CODEX_EFFORT: local.effort ?? 'high',
         ...(local.taskAdmission
           ? {
               TASKQ_CLI_PATH: local.taskAdmission.cliPath,

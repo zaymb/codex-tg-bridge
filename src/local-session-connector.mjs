@@ -221,6 +221,7 @@ export class LocalSessionConnector extends EventEmitter {
   #closeGraceMs
   #approvalPolicy
   #sandboxPolicy
+  #effort
   #ownerUserId
   #privateChatIds
   #repairChatIds
@@ -258,6 +259,7 @@ export class LocalSessionConnector extends EventEmitter {
     closeGraceMs = 2_000,
     approvalPolicy = null,
     sandboxPolicy = null,
+    effort = null,
     ownerUserId,
     privateChatIds = new Set(),
     repairChatIds = new Set(),
@@ -281,6 +283,7 @@ export class LocalSessionConnector extends EventEmitter {
     this.#closeGraceMs = closeGraceMs
     this.#approvalPolicy = approvalPolicy
     this.#sandboxPolicy = sandboxPolicy
+    this.#effort = effort
     if (!ownerUserId) throw new Error('local connector owner user ID is required')
     this.#ownerUserId = String(ownerUserId)
     this.#privateChatIds = new Set([...privateChatIds].map(String))
@@ -974,6 +977,7 @@ export class LocalSessionConnector extends EventEmitter {
       })
       const response = await this.#app.request('turn/start', {
         threadId: this.#threadId,
+        ...(this.#effort ? { effort: this.#effort } : {}),
         input: batchInput(inbound.jobs, this.#currentJob.messageAuthorities),
         clientUserMessageId,
         additionalContext: {

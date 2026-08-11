@@ -136,6 +136,7 @@ export async function main(env = process.env) {
     closeGraceMs: config.relayCloseGraceMs,
     approvalPolicy: config.approvalPolicy,
     sandboxPolicy: config.sandboxPolicy,
+    effort: config.effort,
     ownerUserId: config.ownerUserId,
     privateChatIds: config.privateChatIds,
     repairChatIds: config.repairChatIds,

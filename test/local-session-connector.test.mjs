@@ -64,6 +64,7 @@ function fixture({
   taskContextResolver = null,
   clock = Date.now,
   allowLocalOutbound = false,
+  effort = 'high',
 } = {}) {
   const app = new FakeAppServer()
   const relay = new FakeRelay()
@@ -88,6 +89,7 @@ function fixture({
     taskContextResolver,
     clock,
     allowLocalOutbound,
+    effort,
   })
   return { app, relay, connector }
 }
@@ -456,6 +458,7 @@ test('injects one ordered Codex turn for a Telegram batch and returns one batch 
 
   const started = setup.app.calls.find(call => call.method === 'turn/start')
   assert.equal(started.params.threadId, 'thread-a')
+  assert.equal(started.params.effort, 'high')
   assert.equal(started.params.clientUserMessageId, 'batch:telegram:1:telegram:2')
   assert.equal(started.params.input.length, 1)
   assert.match(started.params.input[0].text, /^\[EXTERNAL_FEED\]\[source=telegram\]\[authority=per_message\]\n\[TG BATCH:/)
