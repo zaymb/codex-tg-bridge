@@ -48,6 +48,12 @@ export async function loadConnectorEnv(env = process.env) {
     }
     loaded.BRIDGE_ALLOW_LOCAL_OUTBOUND = String(local.allowLocalOutbound)
   }
+  if (env.BRIDGE_EXPORT_ROOTS === undefined && local.exportRoots !== undefined) {
+    if (!Array.isArray(local.exportRoots) || local.exportRoots.some(value => typeof value !== 'string')) {
+      throw new Error('exportRoots must be an array of absolute path strings')
+    }
+    loaded.BRIDGE_EXPORT_ROOTS = local.exportRoots.join(',')
+  }
   return loaded
 }
 
@@ -111,7 +117,10 @@ export async function main(env = process.env) {
     frameMaxBytes: config.frameMaxBytes,
     closeGraceMs: config.relayCloseGraceMs,
   })
-  const attachmentStore = await AttachmentStore.open({ root: config.localAttachmentRoot })
+  const attachmentStore = await AttachmentStore.open({
+    root: config.localAttachmentRoot,
+    exportRoots: config.exportRoots,
+  })
   const executionAdmission = config.taskAdmission
     ? new TaskqMessageAdmission(config.taskAdmission)
     : null

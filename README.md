@@ -196,6 +196,15 @@ Local machine settings live in the ignored file
 `.state/local-channel.json`. It contains infrastructure paths and SSH
 coordinates, never the Telegram token.
 
+Local file exports are disabled until explicit absolute roots are configured.
+The connector resolves every requested file and refuses symlink escapes:
+
+```json
+{
+  "exportRoots": ["/absolute/path/to/exports"]
+}
+```
+
 To coordinate execution with another agent, both connectors must use the same
 taskq database and distinct agent IDs:
 
@@ -324,7 +333,9 @@ For owner DM, no group configuration is needed. Before group acceptance:
 - Approval callbacks are authorized only in the configured owner's DM and fail
   closed when expired, cancelled, or detached from the active Codex session.
 - The current structured model path is
-  `skip/targeted(send|reply|react|dice)`; Telegram action tools,
+  `skip/targeted(send|reply|react|dice|photo|document)`; photo and document
+  targets carry an absolute path in `text`, require exact-message execution
+  authority, and remain confined to configured export roots. Telegram action tools,
   attachments, `/stop`, and durable remote approvals use the same outbox and
   routing boundaries.
 
@@ -366,9 +377,10 @@ For owner DM, no group configuration is needed. Before group acceptance:
   approval and sandbox settings instead of applying a turn-level override.
   Their per-message manifest carries `mayExecute=false`, and the connector
   automatically denies any approval request associated with that turn.
-- Public Telegram output passes a deterministic disclosure guard. Concrete
-  local paths, credentials, environment/config identifiers, private
-  infrastructure details, code blocks, oversized responses, and file exports
-  are blocked outside the owner DM.
+- Public Telegram text passes a deterministic disclosure guard. Concrete local
+  paths, credentials, environment/config identifiers, private infrastructure
+  details, code blocks, and oversized responses are blocked outside the owner
+  DM. File sends follow the same approved-chat access as text and are restricted
+  to files below configured export roots.
 - Private-audience groups use a narrower guard: architecture discussion is
   allowed, while credentials, secrets, and exact private paths remain blocked.

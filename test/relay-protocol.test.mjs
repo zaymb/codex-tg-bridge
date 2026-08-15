@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { AttachmentStore } from '../src/attachment-store.mjs'
+import { prepareRelayAttachmentFrames } from '../src/relay-attachment-transfer.mjs'
 import { RelayProtocolSession } from '../src/relay-protocol.mjs'
 import { StateStore } from '../src/state-store.mjs'
 import { TransportControl } from '../src/transport-control.mjs'
@@ -13,6 +15,7 @@ function fixture({
   coalesceQuietMs = 0,
   coalesceMaxMs = 0,
   removeAttachment = null,
+  attachmentStore = null,
   runtimeFingerprint = 'runtime-a',
 } = {}) {
   const state = StateStore.open(':memory:')
@@ -29,6 +32,7 @@ function fixture({
     frameMaxBytes: 262_144,
     coalesceQuietMs,
     coalesceMaxMs,
+    attachmentStore,
     removeAttachment,
     transportControl,
     runtimeFingerprint,
@@ -520,6 +524,68 @@ test('records one explicitly targeted standalone send for the batch', async t =>
   assert.equal(setup.frames.at(-1).type, 'job_recorded')
   assert.deepEqual(setup.frames.at(-1).jobIds, ['telegram:1', 'telegram:2'])
   assert.equal(setup.frames.at(-1).status, 'completed')
+})
+
+test('materializes a connector file transfer into a durable Telegram send_file action', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-tg-relay-outbound-'))
+  const sourcePath = join(root, 'source.pdf')
+  const storeRoot = join(root, 'relay-store')
+  await writeFile(sourcePath, Buffer.from('pdf-binary'))
+  const attachmentStore = await AttachmentStore.open({ root: storeRoot })
+  const setup = fixture({ attachmentStore })
+  t.after(async () => {
+    setup.state.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  enqueue(setup.state, '1', '42', 1_000)
+  await hello(setup, true, ['attachment_transfer_v1'])
+  await setup.session.claimOnce()
+  const { batchId, jobs } = setup.frames.at(-1).batch
+  await setup.session.handleFrame({
+    version: 1,
+    type: 'job_accepted',
+    batchId,
+    threadId: 'thread-a',
+    turnId: 'turn-a',
+  })
+  const prepared = await prepareRelayAttachmentFrames({
+    batchId,
+    jobs: [{
+      jobId: jobs[0].jobId,
+      payload: {
+        telegramContext: { updateId: '1' },
+        attachments: [{
+          kind: 'document',
+          fileId: 'outbound-document',
+          fileName: 'source.pdf',
+          localPath: sourcePath,
+        }],
+      },
+    }],
+  })
+  for (const frame of prepared.frames) {
+    await setup.session.handleFrame({ version: 1, ...frame })
+  }
+  await setup.session.handleFrame({
+    version: 1,
+    type: 'job_result',
+    batchId,
+    turnId: 'turn-a',
+    result: targetedResult([{
+      conversationKey: '42',
+      messageId: null,
+      action: 'document',
+      text: 'source.pdf',
+      attachment: prepared.batch.jobs[0].payload.attachments[0],
+    }]),
+  })
+
+  const outbound = setup.state.getOutboundAction(`relay-batch:${batchId}:0000`)
+  assert.equal(outbound.actionType, 'send_file')
+  assert.equal(outbound.payload.kind, 'document')
+  assert.equal(outbound.payload.chatId, '42')
+  assert.equal(outbound.payload.path.startsWith(await realpath(storeRoot)), true)
+  assert.equal(await readFile(outbound.payload.path, 'utf8'), 'pdf-binary')
 })
 
 test('preserves a reply to the latest message when the model selects it', async t => {

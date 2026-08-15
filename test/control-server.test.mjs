@@ -178,7 +178,7 @@ test('resolves and lists a known forum topic by its display name', async t => {
   assert.equal(listed.find(chat => chat.conversationKey === '-100456:9').title, 'Planning')
 })
 
-test('blocks sensitive public text and public file export while preserving owner DM output', async t => {
+test('blocks sensitive public text while allowing approved public file export', async t => {
   const setup = await fixture()
   t.after(() => setup.client.close())
   t.after(() => setup.server.close())
@@ -191,13 +191,12 @@ test('blocks sensitive public text and public file export while preserving owner
     }, { actionId: 'sensitive-public' }),
     /blocked by the disclosure guard/,
   )
-  await assert.rejects(
-    setup.client.request('send_file', {
-      target: 'sandbox-topic',
-      path: '/tmp/report.txt',
-    }, { actionId: 'public-file' }),
-    /files can only be sent to the owner DM/,
-  )
+  await setup.client.request('send_file', {
+    target: 'sandbox-topic',
+    path: '/tmp/report.txt',
+  }, { actionId: 'public-file' })
+  assert.equal(setup.dispatcher.actions.at(-1).conversationKey, '-100123:7')
+  assert.equal(setup.dispatcher.actions.at(-1).payload.path, '/canonical/tmp/report.txt')
   await setup.client.request('send_text', {
     target: 'owner',
     text: 'Internal path: /opt/private/relay',
@@ -205,7 +204,7 @@ test('blocks sensitive public text and public file export while preserving owner
   assert.equal(setup.dispatcher.actions.at(-1).conversationKey, '42')
 })
 
-test('allows architecture text to a private group but still blocks paths and file export', async t => {
+test('allows architecture text and file export to a private group but still blocks paths in text', async t => {
   const setup = await fixture({ privateChatIds: new Set(['-100123']) })
   t.after(() => setup.client.close())
   t.after(() => setup.server.close())
@@ -224,13 +223,12 @@ test('allows architecture text to a private group but still blocks paths and fil
     }, { actionId: 'private-path' }),
     /blocked by the disclosure guard/,
   )
-  await assert.rejects(
-    setup.client.request('send_file', {
-      target: 'sandbox-topic',
-      path: '/tmp/report.txt',
-    }, { actionId: 'private-file' }),
-    /files can only be sent to the owner DM/,
-  )
+  await setup.client.request('send_file', {
+    target: 'sandbox-topic',
+    path: '/tmp/report.txt',
+  }, { actionId: 'private-file' })
+  assert.equal(setup.dispatcher.actions.at(-1).conversationKey, '-100123:7')
+  assert.equal(setup.dispatcher.actions.at(-1).payload.path, '/canonical/tmp/report.txt')
 })
 
 test('rejects oversized JSONL frames without crashing other clients', async t => {

@@ -131,7 +131,6 @@ export class ControlServer {
           : requiredString(params.messageId, 'messageId', 32),
       }
     } else if (action === 'send_file') {
-      if (!this.#isOwnerDm(chat)) throw new Error('files can only be sent to the owner DM')
       const path = await this.#attachmentStore.assertExportPath(requiredString(params.path, 'path', 4096))
       actionType = 'send_file'
       payload = {

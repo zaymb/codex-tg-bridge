@@ -16,6 +16,7 @@ test('loads task admission from the launcher config for a hot connector restart'
   const configPath = join(root, 'local-channel.json')
   await writeFile(configPath, JSON.stringify({
     allowLocalOutbound: true,
+    exportRoots: ['/Users/example/tmp', '/Users/example/Documents'],
     taskAdmission: {
       cliPath: '/opt/taskq/taskq.py',
       dbPath: '/var/lib/taskq/tasks.sqlite3',
@@ -35,6 +36,7 @@ test('loads task admission from the launcher config for a hot connector restart'
   assert.equal(loaded.BRIDGE_INTERRUPT_FANOUT_COMMAND, '/opt/local/interrupt-peer')
   assert.equal(loaded.BRIDGE_STOP_FLAG_PATH, '/var/run/local/stop.flag')
   assert.equal(loaded.BRIDGE_ALLOW_LOCAL_OUTBOUND, 'true')
+  assert.equal(loaded.BRIDGE_EXPORT_ROOTS, '/Users/example/tmp,/Users/example/Documents')
 })
 
 test('explicit task admission environment wins over the launcher config', async () => {
@@ -55,6 +57,7 @@ test('loads only the missing local connector settings without overriding explici
   const configPath = join(root, 'local-channel.json')
   await writeFile(configPath, JSON.stringify({
     allowLocalOutbound: true,
+    exportRoots: ['/configured/exports'],
     taskAdmission: {
       cliPath: '/opt/taskq/taskq.py',
       dbPath: '/var/lib/taskq/tasks.sqlite3',
@@ -71,12 +74,14 @@ test('loads only the missing local connector settings without overriding explici
     TASKQ_DB_PATH: '/explicit/tasks.sqlite3',
     TASKQ_AGENT_ID: 'explicit-agent',
     BRIDGE_ALLOW_LOCAL_OUTBOUND: 'false',
+    BRIDGE_EXPORT_ROOTS: '/explicit/exports',
   })
 
   assert.equal(loaded.TASKQ_CLI_PATH, '/explicit/taskq.py')
   assert.equal(loaded.BRIDGE_INTERRUPT_FANOUT_COMMAND, '/opt/local/interrupt-peer')
   assert.equal(loaded.BRIDGE_STOP_FLAG_PATH, '/var/run/local/stop.flag')
   assert.equal(loaded.BRIDGE_ALLOW_LOCAL_OUTBOUND, 'false')
+  assert.equal(loaded.BRIDGE_EXPORT_ROOTS, '/explicit/exports')
 })
 
 test('builds a non-interactive SSH relay command without Telegram credentials', () => {

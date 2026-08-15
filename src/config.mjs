@@ -332,6 +332,7 @@ export function loadLocalConnectorConfig(env = process.env) {
       env.BRIDGE_LOCAL_ATTACHMENT_ROOT ?? join(dirname(appServerSocket), 'telegram-attachments'),
       'BRIDGE_LOCAL_ATTACHMENT_ROOT',
     ),
+    exportRoots: parsePathList(env.BRIDGE_EXPORT_ROOTS, 'BRIDGE_EXPORT_ROOTS'),
     contractPath: requireAbsolutePath(env.CODEX_CONTRACT_PATH, 'CODEX_CONTRACT_PATH'),
     effort: parseChoice(
       env.CODEX_EFFORT,

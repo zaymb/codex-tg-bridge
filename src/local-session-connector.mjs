@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { basename } from 'node:path'
 
 import {
   approvalDetail,
@@ -18,7 +19,10 @@ import {
   TELEGRAM_TRUST,
 } from './channel-trust.mjs'
 import { RELAY_ATTACHMENT_CAPABILITY, RELAY_PROTOCOL_VERSION } from './relay-protocol.mjs'
-import { RelayAttachmentReceiver } from './relay-attachment-transfer.mjs'
+import {
+  prepareRelayAttachmentFrames,
+  RelayAttachmentReceiver,
+} from './relay-attachment-transfer.mjs'
 import { RELAY_RUNTIME_FINGERPRINT } from './runtime-fingerprint.mjs'
 
 function isActiveStatus(status) {
@@ -542,6 +546,46 @@ export class LocalSessionConnector extends EventEmitter {
     return { type, batchId: this.#currentJob.batchId, ...fields }
   }
 
+  async #prepareOutboundFiles(responses) {
+    const fileResponses = responses.filter(response => ['photo', 'document'].includes(response.action))
+    if (fileResponses.length === 0) return { responses, frames: [] }
+    if (!this.#currentJob.canExecute) throw new Error('Telegram file export requires an authorized message')
+    if (!this.#attachmentStore?.assertExportPath) throw new Error('Telegram file export is not configured')
+    const sourceAttachments = []
+    for (let index = 0; index < fileResponses.length; index += 1) {
+      const response = fileResponses[index]
+      const localPath = await this.#attachmentStore.assertExportPath(response.text)
+      sourceAttachments.push({
+        kind: response.action,
+        fileId: `outbound-${createHash('sha256').update(`${localPath}\0${index}`).digest('hex')}`,
+        fileName: basename(localPath),
+        localPath,
+      })
+    }
+    const firstJob = this.#currentJob.jobs[0]
+    const updateId = String(firstJob.payload?.telegramContext?.updateId ?? '')
+    const prepared = await prepareRelayAttachmentFrames({
+      batchId: this.#currentJob.batchId,
+      jobs: [{
+        jobId: firstJob.jobId,
+        payload: {
+          telegramContext: { updateId },
+          attachments: sourceAttachments,
+        },
+      }],
+    })
+    const wireAttachments = prepared.batch.jobs[0].payload.attachments
+    let fileIndex = 0
+    return {
+      frames: prepared.frames,
+      responses: responses.map(response => {
+        if (!['photo', 'document'].includes(response.action)) return response
+        const attachment = wireAttachments[fileIndex++]
+        return { ...response, text: attachment.fileName, attachment }
+      }),
+    }
+  }
+
   async #handleTurnCompleted(params) {
     if (params.threadId !== this.#threadId || !params.turn?.id) return
     const turn = params.turn
@@ -591,6 +635,20 @@ export class LocalSessionConnector extends EventEmitter {
               output.responses,
               this.#clock() - this.#currentJob.receivedAtMs,
             )
+            let prepared
+            try {
+              prepared = output.skipped
+                ? { responses: [], frames: [] }
+                : await this.#prepareOutboundFiles(responses)
+            } catch (error) {
+              this.#send(this.#resultFrame('job_failed', {
+                turnId: turn.id,
+                error: error.message,
+              }))
+              this.#currentJob.awaitingRecord = true
+              return
+            }
+            for (const frame of prepared.frames) this.#send(frame)
             this.#send(this.#resultFrame('job_result', {
               turnId: turn.id,
               result: output.skipped
@@ -598,7 +656,7 @@ export class LocalSessionConnector extends EventEmitter {
                 : {
                     action: 'targeted',
                     text: output.finalText,
-                    responses,
+                    responses: prepared.responses,
                     reason: output.reason,
                   },
             }))

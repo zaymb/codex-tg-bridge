@@ -4,6 +4,7 @@ import { splitTelegramText } from './message-format.mjs'
 import {
   prepareRelayAttachmentFrames,
   RelayAttachmentPreparationError,
+  RelayAttachmentReceiver,
 } from './relay-attachment-transfer.mjs'
 import { requireTelegramDiceEmoji } from './telegram-dice.mjs'
 import { RELAY_RUNTIME_FINGERPRINT } from './runtime-fingerprint.mjs'
@@ -98,13 +99,13 @@ function outboundActions(stateStore, batchId, jobs, result, nowMs) {
   const selected = (targeted.length > 0
       ? targeted.map(response => {
         const requestedAction = response.action
-        if (!['send', 'reply', 'react', 'dice'].includes(requestedAction)) {
-          invalidResult('job result targeted action must be send, reply, react, or dice')
+        if (!['send', 'reply', 'react', 'dice', 'photo', 'document'].includes(requestedAction)) {
+          invalidResult('job result targeted action must be send, reply, react, dice, photo, or document')
         }
         if (typeof response.conversationKey !== 'string' || !response.conversationKey) {
           invalidResult('job result targeted response requires conversationKey')
         }
-        if (requestedAction === 'send') {
+        if (['send', 'photo', 'document'].includes(requestedAction)) {
           if (
             typeof response.conversationKey !== 'string'
             || !response.conversationKey
@@ -112,17 +113,24 @@ function outboundActions(stateStore, batchId, jobs, result, nowMs) {
           ) {
             invalidResult('job result standalone target requires conversationKey and messageId=null')
           }
-          const targetKey = `${response.conversationKey}\0send`
+          const targetKey = ['photo', 'document'].includes(requestedAction)
+            ? `${response.conversationKey}\0${requestedAction}\0${response.attachment?.transferId ?? ''}`
+            : `${response.conversationKey}\0send`
           if (seen.has(targetKey)) invalidResult('job result contains a duplicate standalone target')
           seen.add(targetKey)
           if (typeof response.text !== 'string' || !response.text.trim()) {
             invalidResult('job result targeted response text must be non-empty')
           }
+          if (['photo', 'document'].includes(requestedAction) && (
+            !response.attachment?.localPath
+            || typeof response.attachment.localPath !== 'string'
+          )) invalidResult('job result file response requires a materialized attachment')
           return {
             context: approvedStandaloneContext(stateStore, response.conversationKey),
             text: response.text,
             action: requestedAction,
             isBig: response.isBig === true,
+            ...(response.attachment ? { attachment: response.attachment } : {}),
           }
         }
         const messageId = typeof response?.messageId === 'string' ? response.messageId : ''
@@ -152,6 +160,25 @@ function outboundActions(stateStore, batchId, jobs, result, nowMs) {
   const group = `relay-batch:${batchId}`
   const actions = []
   for (const response of selected) {
+    if (response.action === 'photo' || response.action === 'document') {
+      actions.push({
+        actionId: `${group}:${String(actions.length).padStart(4, '0')}`,
+        conversationKey: response.context.conversationKey,
+        actionType: 'send_file',
+        payload: {
+          chatId: response.context.chatId,
+          threadId: response.context.threadId ?? null,
+          replyToMessageId: null,
+          path: response.attachment.localPath,
+          kind: response.action,
+          caption: null,
+        },
+        sequenceGroup: group,
+        sequenceIndex: actions.length,
+        nowMs,
+      })
+      continue
+    }
     if (response.action === 'react') {
       if (!response.context.messageId) throw new Error('Telegram reaction requires a message target')
       actions.push({
@@ -237,6 +264,7 @@ export class RelayProtocolSession {
   #transportControl
   #disengageNotified = false
   #runtimeFingerprint
+  #attachmentReceiver = null
 
   constructor({
     stateStore,
@@ -248,6 +276,7 @@ export class RelayProtocolSession {
     frameMaxBytes = 262_144,
     coalesceQuietMs = 0,
     coalesceMaxMs = 0,
+    attachmentStore = null,
     removeAttachment = null,
     transportControl = null,
     runtimeFingerprint = RELAY_RUNTIME_FINGERPRINT,
@@ -261,6 +290,7 @@ export class RelayProtocolSession {
     this.#frameMaxBytes = frameMaxBytes
     this.#coalesceQuietMs = coalesceQuietMs
     this.#coalesceMaxMs = coalesceMaxMs
+    if (attachmentStore) this.#attachmentReceiver = new RelayAttachmentReceiver({ attachmentStore })
     this.#removeAttachment = removeAttachment
     this.#transportControl = transportControl
     this.#runtimeFingerprint = runtimeFingerprint
@@ -282,6 +312,11 @@ export class RelayProtocolSession {
     if (this.#closed) throw new Error('relay session is closed')
     if (!frame || frame.version !== RELAY_PROTOCOL_VERSION) throw new Error('unsupported relay protocol version')
     if (!this.ready) return this.#handleHello(frame)
+    if (frame.type === 'attachment_manifest' || frame.type === 'attachment_chunk') {
+      if (!this.#attachmentReceiver) throw new Error('relay attachment store is not configured')
+      await this.#attachmentReceiver.handleFrame(frame)
+      return
+    }
     if (frame.type === 'heartbeat') {
       if (!this.#state.heartbeatRelaySession({
         sessionLabel: this.#sessionLabel,
@@ -620,11 +655,37 @@ export class RelayProtocolSession {
     }
     let actions
     try {
+      const responses = Array.isArray(frame.result?.responses) ? frame.result.responses : []
+      const transferred = responses.filter(response => response?.attachment?.transferId)
+      let result = frame.result ?? {}
+      if (transferred.length > 0) {
+        if (!this.#attachmentReceiver) throw new InvalidJobResultError('relay attachment store is not configured')
+        let transferBatch
+        try {
+          transferBatch = this.#attachmentReceiver.materializeBatch({
+            batchId: batch.batchId,
+            jobs: [{
+              jobId: batch.jobs[0].jobId,
+              payload: { attachments: transferred.map(response => response.attachment) },
+            }],
+          })
+        } catch (error) {
+          throw new InvalidJobResultError(`invalid relay file transfer: ${error.message}`)
+        }
+        const materialized = transferBatch.jobs[0].payload.attachments
+        let index = 0
+        result = {
+          ...result,
+          responses: responses.map(response => response?.attachment?.transferId
+            ? { ...response, attachment: materialized[index++] }
+            : response),
+        }
+      }
       actions = outboundActions(
         this.#state,
         batch.batchId,
         jobs,
-        frame.result ?? {},
+        result,
         this.#clock(),
       )
     } catch (error) {

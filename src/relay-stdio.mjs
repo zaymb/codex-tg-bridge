@@ -31,6 +31,7 @@ export async function main(env = process.env, input = process.stdin, output = pr
     frameMaxBytes: config.frameMaxBytes,
     coalesceQuietMs: config.coalesceQuietMs,
     coalesceMaxMs: config.coalesceMaxMs,
+    attachmentStore,
     removeAttachment: path => attachmentStore.remove(path),
     transportControl,
   })

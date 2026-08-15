@@ -114,7 +114,7 @@ test('accepts only explicitly routed legacy JSON during rolling deployment', () 
   assert.equal(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.maxItems, 32)
   assert.equal(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.items.properties.conversationKey.type, 'string')
   assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.items.properties.decision.enum, [
-    'send', 'reply', 'react', 'dice',
+    'send', 'reply', 'react', 'dice', 'photo', 'document',
   ])
   assert.deepEqual(
     TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.targets.items.properties.messageId.type,
@@ -136,6 +136,25 @@ test('accepts only explicitly routed legacy JSON during rolling deployment', () 
   })).responses, [{ conversationKey: '42', messageId: '30', action: 'dice', text: '🎲' }])
   assert.equal(parseTelegramStructuredOutput(JSON.stringify({
     action: 'reply', text: 'legacy root alias', responses: [], reason: 'rolling deployment',
+  })).invalid, true)
+})
+
+test('maps explicit standalone photo and document targets without merging them', () => {
+  assert.deepEqual(parseTelegramStructuredOutput(JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      { conversationKey: '42', messageId: null, decision: 'photo', text: '/tmp/chart.png', big: false },
+      { conversationKey: '42', messageId: null, decision: 'document', text: '/tmp/report.pdf', big: false },
+    ],
+  })).responses, [
+    { conversationKey: '42', messageId: null, action: 'photo', text: '/tmp/chart.png', isBig: false },
+    { conversationKey: '42', messageId: null, action: 'document', text: '/tmp/report.pdf', isBig: false },
+  ])
+  assert.equal(parseTelegramStructuredOutput(JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      { conversationKey: '42', messageId: '10', decision: 'photo', text: '/tmp/chart.png', big: false },
+    ],
   })).invalid, true)
 })
 

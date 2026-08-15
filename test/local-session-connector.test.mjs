@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import { AppServerRpcError } from '../src/app-server-client.mjs'
@@ -2050,6 +2053,107 @@ test('materializes relayed photos before starting Codex and keeps base64 out of 
   })
   await setup.connector.idle()
   assert.deepEqual(removed, ['/local/inbox/photo.jpg'])
+})
+
+test('transfers an authorized local photo to the relay before recording the result', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-tg-outbound-'))
+  const photoPath = join(root, 'chart.png')
+  await writeFile(photoPath, Buffer.from('png-binary'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const setup = fixture({
+    attachmentStore: {
+      async save() { throw new Error('unexpected inbound save') },
+      async assertExportPath(path) {
+        assert.equal(path, photoPath)
+        return path
+      },
+      async remove() {},
+    },
+  })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+  setup.relay.emit('frame', {
+    version: 1,
+    type: 'job_batch',
+    batch: {
+      batchId: 'batch:telegram:outbound',
+      jobs: [{
+        jobId: 'telegram:outbound',
+        payload: {
+          text: 'send the chart',
+          telegramContext: {
+            updateId: '77',
+            chatId: '42',
+            conversationKey: '42',
+            messageId: '770',
+            senderId: '42',
+            senderDisplayName: 'Owner',
+          },
+        },
+      }],
+    },
+  })
+  await setup.connector.idle()
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-tg',
+    item: {
+      id: 'file-final',
+      type: 'agentMessage',
+      phase: 'final_answer',
+      text: JSON.stringify(targeted('42', null, 'photo', photoPath)),
+    },
+  })
+  setup.app.emit('notification:turn/completed', {
+    threadId: 'thread-a',
+    turn: { id: 'turn-tg', status: 'completed' },
+  })
+  await setup.connector.idle()
+
+  const manifest = setup.relay.frames.find(frame => frame.type === 'attachment_manifest')
+  const chunk = setup.relay.frames.find(frame => frame.type === 'attachment_chunk')
+  const result = setup.relay.frames.find(frame => frame.type === 'job_result')
+  assert.equal(manifest.batchId, 'batch:telegram:outbound')
+  assert.equal(manifest.attachment.kind, 'photo')
+  assert.equal(manifest.attachment.fileName, 'chart.png')
+  assert.equal(Buffer.from(chunk.data, 'base64').toString(), 'png-binary')
+  assert.equal(result.result.responses[0].action, 'photo')
+  assert.equal(result.result.responses[0].text, 'chart.png')
+  assert.equal(result.result.responses[0].attachment.transferId, manifest.transferId)
+  assert.equal(Object.hasOwn(result.result.responses[0].attachment, 'localPath'), false)
+  assert.equal(JSON.stringify(result).includes(photoPath), false)
+})
+
+test('rejects a local file export without exact-message execution authority', async t => {
+  const setup = fixture({
+    attachmentStore: {
+      async save() { throw new Error('unexpected inbound save') },
+      async assertExportPath() { throw new Error('must not inspect export path') },
+      async remove() {},
+    },
+  })
+  t.after(() => setup.connector.close())
+  await setup.connector.start()
+  setup.relay.emit('frame', privateGroupBatch())
+  await setup.connector.idle()
+  setup.app.emit('notification:item/completed', {
+    threadId: 'thread-a',
+    turnId: 'turn-tg',
+    item: {
+      id: 'file-final-untrusted',
+      type: 'agentMessage',
+      phase: 'final_answer',
+      text: JSON.stringify(targeted('-100123', null, 'document', '/tmp/report.pdf')),
+    },
+  })
+  setup.app.emit('notification:turn/completed', {
+    threadId: 'thread-a',
+    turn: { id: 'turn-tg', status: 'completed' },
+  })
+  await setup.connector.idle()
+  assert.equal(setup.relay.frames.some(frame => frame.type === 'attachment_manifest'), false)
+  assert.equal(setup.relay.frames.at(-1).type, 'job_failed')
+  assert.match(setup.relay.frames.at(-1).error, /authorized message/)
 })
 
 test('emits relay status heartbeats for an external channel monitor', async t => {

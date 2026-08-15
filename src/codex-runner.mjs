@@ -39,7 +39,7 @@ function telegramDecisionSchema({
               type: 'string',
               enum: requireTextResponse || textTargetsOnly
                 ? ['send', 'reply']
-                : ['send', 'reply', 'react', 'dice'],
+                : ['send', 'reply', 'react', 'dice', 'photo', 'document'],
             },
             text: { type: 'string', minLength: 1 },
             big: { type: 'boolean' },
@@ -73,6 +73,7 @@ export const TELEGRAM_OUTPUT_INSTRUCTIONS = [
   'For the first 30 seconds after receiving a Telegram batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact messageId when the response directly answers or depends on one specific message; otherwise use send.',
   'Use target decision=react only for the exact messageId in that conversation. Reactions must be exactly one of: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
+  'Use target decision=photo or document with messageId=null and text set to an absolute local file path only when an authorized Telegram message asked you to send that file.',
   'Group participation: independently decide whether the conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react in your own voice whenever a conversational contribution is possible. Skip is reserved for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
   'Select decision=skip only when no Telegram response should be sent; keep targets empty.',
   'The bridge owns transport actions. Never write action, responses, or reason fields.',
@@ -89,11 +90,12 @@ export const TELEGRAM_BATCH_OUTPUT_INSTRUCTIONS = [
   'Use a target decision=react when a reaction is better than a written reply. Use exactly one of these Telegram-supported reactions: ❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🙏 👌 🤣 👀 🫡.',
   'Group participation: independently decide whether each conversation interests you or you have something natural to add. Another participant or agent already replying, possibly replying later, the owner not naming you, or the message not being a task are not reasons to lower participation. Reply or react in your own voice whenever a conversational contribution is possible. Omission or skip is reserved for a mechanical duplicate or status echo, or when asked not to respond. This is not a per-message acknowledgement requirement. Deduplicate task execution, not conversational judgment.',
   'Use decision=targeted for explicit destinations.',
-  'Each target must contain conversationKey, messageId, decision (send, reply, react, or dice), text, and big (a boolean).',
+  'Each target must contain conversationKey, messageId, decision (send, reply, react, dice, photo, or document), text, and big (a boolean).',
   'For the first 30 seconds after receiving the batch, use target decision=send with messageId=null; the connector mechanically removes reply quotes during that window.',
   'After 30 seconds, use target decision=reply with the exact Telegram message_id when directly answering or depending on one specific message. Otherwise use send. Do not reply merely because the input came from Telegram or because conversationKey is explicit.',
   'Use the listed conversationKey on every reply, react, or dice target so identical message IDs cannot cross chats. Omitted messages receive nothing.',
   'Use a target with decision=dice and text set to exactly one of 🎲 🎯 🏀 ⚽ 🎳 🎰 to send Telegram animated dice.',
+  'Use a target with decision=photo or document, messageId=null, and text set to an absolute local file path only when an authorized Telegram message asked you to send that file.',
   'Always include targets; use an empty array when no targeted responses are needed.',
   'Use decision=skip only when no Telegram response should be sent; keep targets empty.',
   'Never write action, responses, or reason fields.',
@@ -199,17 +201,19 @@ function normalizeTargets(items, legacy = false, { maxTargets = 32, textTargetsO
   for (const item of items) {
     if (!hasOnlyKeys(item, required, optional)) return null
     const action = legacy && item.action === 'send' ? 'reply' : (legacy ? item.action : item.decision)
-    const standalone = !legacy && action === 'send'
+    const standalone = !legacy && ['send', 'photo', 'document'].includes(action)
     const validMessageId = standalone
       ? item.messageId === null
       : typeof item.messageId === 'string' && /^\d+$/u.test(item.messageId)
     const key = standalone
-      ? `${item.conversationKey ?? ''}\0send`
+      ? ['photo', 'document'].includes(action)
+        ? `${item.conversationKey ?? ''}\0${action}\0${item.text ?? ''}`
+        : `${item.conversationKey ?? ''}\0send`
       : `${item.conversationKey ?? ''}\0${item.messageId}`
     if (
       !validMessageId
       || typeof item.conversationKey !== 'string' || !item.conversationKey
-      || !(textTargetsOnly ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice']).includes(action)
+      || !(textTargetsOnly ? ['send', 'reply'] : ['send', 'reply', 'react', 'dice', 'photo', 'document']).includes(action)
       || typeof item.text !== 'string' || !item.text.trim()
       || (!legacy && typeof item.big !== 'boolean')
       || (action === 'dice' && !TELEGRAM_DICE.has(item.text))
