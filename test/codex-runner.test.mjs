@@ -1167,3 +1167,13 @@ test('manual interrupt targets only the requested conversation key', async t => 
   assert.deepEqual(interrupts, [{ threadId: 'thread-7', turnId: 'turn-7' }])
   assert.equal(store.getConversation('-100123:8').activeTurnId, 'turn-8')
 })
+
+test('a mention turn cannot skip through either the fixed or the legacy shape', () => {
+  const fixedSkip = JSON.stringify({ decision: 'skip', targets: [] })
+  assert.equal(parseTelegramStructuredOutput(fixedSkip).skipped, true)
+  assert.equal(parseTelegramStructuredOutput(fixedSkip, { requireTextResponse: true }).invalid, true)
+
+  const legacySkip = JSON.stringify({ action: 'skip', text: '', reason: 'nothing to add' })
+  assert.equal(parseTelegramStructuredOutput(legacySkip).skipped, true)
+  assert.equal(parseTelegramStructuredOutput(legacySkip, { requireTextResponse: true }).invalid, true)
+})

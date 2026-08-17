@@ -260,6 +260,9 @@ function mapTelegramDecision(value, {
     || (requireReason && (typeof value.reason !== 'string' || !value.reason.trim()))
   ) return null
   if (value.decision === 'skip' && value.targets.length === 0) {
+    // A mention turn cannot skip; the schema already forbids it, and the parser
+    // must fail closed too so a stray skip never satisfies the requirement.
+    if (requireTextResponse) return null
     return {
       action: 'skip', skipped: true, finalText: null, responses: [],
       reason: requireReason ? value.reason.trim() : 'model_selected_skip',
@@ -283,7 +286,7 @@ function mapTelegramDecision(value, {
     : null
 }
 
-function mapLegacyTelegramEnvelope(value) {
+function mapLegacyTelegramEnvelope(value, { requireTextResponse = false } = {}) {
   if (
     !hasOnlyKeys(value, ['action', 'text', 'reason'], ['responses'])
     || typeof value.action !== 'string'
@@ -293,6 +296,7 @@ function mapLegacyTelegramEnvelope(value) {
   const action = value.action
   const emptyResponses = value.responses === undefined || (Array.isArray(value.responses) && value.responses.length === 0)
   if (action === 'skip' && value.text === '' && emptyResponses) {
+    if (requireTextResponse) return null
     return { action, skipped: true, finalText: null, responses: [], reason: value.reason, legacy: true }
   }
   const responses = ['send', 'reply'].includes(action) && value.text === ''
@@ -311,7 +315,7 @@ export function parseTelegramStructuredOutput(text, options = {}) {
     return malformedTelegramOutput()
   }
   return mapTelegramDecision(value, options)
-    ?? (options.requireReason ? null : mapLegacyTelegramEnvelope(value))
+    ?? (options.requireReason ? null : mapLegacyTelegramEnvelope(value, options))
     ?? malformedTelegramOutput()
 }
 
