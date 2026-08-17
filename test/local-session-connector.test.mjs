@@ -1326,9 +1326,11 @@ test('multi-message family discussion requires this agent to participate indepen
 
   const started = setup.app.calls.find(call => call.method === 'turn/start')
   assert.deepEqual(started.params.outputSchema.properties.decision.enum, ['targeted'])
+  // Independent participation still owes a text response, but the enum keeps
+  // photo/document so the mentioned agent can attach files in the same turn.
   assert.deepEqual(
     started.params.outputSchema.properties.targets.items.properties.decision.enum,
-    ['send', 'reply'],
+    ['send', 'reply', 'photo', 'document'],
   )
   const requirement = JSON.parse(
     started.params.additionalContext.telegram_participation_requirement.value,

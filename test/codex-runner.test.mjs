@@ -84,8 +84,42 @@ test('a required family participation turn cannot select skip or a reaction-only
   const schema = telegramOutputSchema({ requireTextResponse: true })
   assert.deepEqual(schema.properties.decision.enum, ['targeted'])
   assert.equal(schema.properties.targets.minItems, 1)
-  assert.deepEqual(schema.properties.targets.items.properties.decision.enum, ['send', 'reply'])
+  // Reactions and dice cannot satisfy the requirement, but attachments may
+  // ride along with the mandatory text response.
+  assert.deepEqual(
+    schema.properties.targets.items.properties.decision.enum,
+    ['send', 'reply', 'photo', 'document'],
+  )
   assert.deepEqual(TELEGRAM_BATCH_OUTPUT_SCHEMA.properties.decision.enum, ['skip', 'targeted'])
+  // textTargetsOnly still collapses to text targets.
+  assert.deepEqual(
+    telegramOutputSchema({ requireTextResponse: true, textTargetsOnly: true })
+      .properties.targets.items.properties.decision.enum,
+    ['send', 'reply'],
+  )
+})
+
+test('a mention turn may send text and a photo together, but not a photo alone', () => {
+  const textAndPhoto = JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      { conversationKey: '-100', messageId: null, decision: 'send', text: '这是那张图', big: false },
+      { conversationKey: '-100', messageId: null, decision: 'photo', text: '/Users/x/tmp/logo.png', big: false },
+    ],
+  })
+  const parsed = parseTelegramStructuredOutput(textAndPhoto, { requireTextResponse: true })
+  assert.equal(parsed.invalid, undefined)
+  assert.deepEqual(parsed.responses.map(response => response.action), ['send', 'photo'])
+
+  const photoOnly = JSON.stringify({
+    decision: 'targeted',
+    targets: [
+      { conversationKey: '-100', messageId: null, decision: 'photo', text: '/Users/x/tmp/logo.png', big: false },
+    ],
+  })
+  assert.equal(parseTelegramStructuredOutput(photoOnly, { requireTextResponse: true }).invalid, true)
+  // Without the requirement a photo-only turn is still fine.
+  assert.equal(parseTelegramStructuredOutput(photoOnly).invalid, undefined)
 })
 
 test('accepts only explicitly routed legacy JSON during rolling deployment', () => {

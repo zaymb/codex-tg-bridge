@@ -37,9 +37,17 @@ function telegramDecisionSchema({
             messageId: { type: ['string', 'null'], pattern: '^\\d+$' },
             decision: {
               type: 'string',
-              enum: requireTextResponse || textTargetsOnly
+              // A required text response must not collapse the target enum:
+              // the mentioned agent still owes at least one send/reply, but it
+              // may attach photo/document targets in the same turn. Reactions
+              // and dice alone can never satisfy the requirement, so they stay
+              // out of the enum for those turns. The "at least one send/reply"
+              // rule is enforced by the parser (requireTextResponse option).
+              enum: textTargetsOnly
                 ? ['send', 'reply']
-                : ['send', 'reply', 'react', 'dice', 'photo', 'document'],
+                : requireTextResponse
+                  ? ['send', 'reply', 'photo', 'document']
+                  : ['send', 'reply', 'react', 'dice', 'photo', 'document'],
             },
             text: { type: 'string', minLength: 1 },
             big: { type: 'boolean' },
@@ -241,6 +249,7 @@ function normalizeTargets(items, legacy = false, { maxTargets = 32, textTargetsO
 
 function mapTelegramDecision(value, {
   requireReason = false,
+  requireTextResponse = false,
   maxTargets = 32,
   textTargetsOnly = false,
 } = {}) {
@@ -259,6 +268,13 @@ function mapTelegramDecision(value, {
   const responses = value.decision === 'targeted'
     ? normalizeTargets(value.targets, false, { maxTargets, textTargetsOnly })
     : null
+  // A mention turn must carry at least one text response; attachments ride
+  // along but cannot stand in for it.
+  if (
+    responses
+    && requireTextResponse
+    && !responses.some(response => ['send', 'reply'].includes(response.action))
+  ) return null
   return responses
     ? {
         action: 'targeted', skipped: false, finalText: '', responses,

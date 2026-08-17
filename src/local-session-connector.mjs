@@ -620,7 +620,11 @@ export class LocalSessionConnector extends EventEmitter {
             error: 'Telegram turn completed without a final decision',
           }))
         } else {
-          const parsedOutput = parseTelegramStructuredOutput(text)
+          // Mirror the schema: a mention turn (participation requirement) must
+          // deliver at least one send/reply; photo/document may accompany it.
+          const parsedOutput = parseTelegramStructuredOutput(text, {
+            requireTextResponse: this.#currentJob.participationRequirement !== null,
+          })
           if (parsedOutput.invalid) {
             this.#send(this.#resultFrame('job_failed', {
               turnId: turn.id,
